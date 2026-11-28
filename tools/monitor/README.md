@@ -39,3 +39,15 @@ Usar `workspace-write` cuando la tarea requiera modificar el proyecto. El worker
 Un bloqueo por worker impide dos ejecuciones simultáneas. Si hay una caída abrupta, comprobar que terminó el proceso antes de retirar `.nanoteam/worker.lock`. Mantener abierta la sesión SSH que ejecuta el worker. En esta instalación Start-Process no ha mantenido vivo el worker al cerrar SSH; no se garantiza continuidad si esa sesión se corta. Cerrar una ventana del visor no cierra la sesión de ejecución ni detiene la tarea. La revisión y la publicación de cambios no se ejecutan automáticamente por el visor.
 
 Verificación Windows A: se recibieron mensajes agent_message, command_execution y errores reales. La lectura de archivos dentro del sandbox falló con CreateProcessWithLogonW 267 al iniciar pwsh.exe; queda pendiente resolver ese entorno antes de implementar. El visor no oculta ni interpreta un error de herramienta como éxito.
+
+## Interfaz de chat
+
+```sh
+python3 tools/monitor/chat/server.py
+```
+
+Abrir http://127.0.0.1:8765 en este Mac. El servidor es local y de solo lectura; reutiliza las conexiones SSH verificadas. Ofrece una conversación por máquina, mensajes legibles, comandos/resultados plegables, seguimiento automático y copia de conversación. Consulta las máquinas cada 3 segundos más la duración de SSH. El estado y la hora de la última consulta distinguen una desconexión de una máquina disponible.
+
+Windows A y B muestran los registros del worker. El Mac muestra los avances que el coordinador registra en `.nanoteam/coordinator.log`, no una copia automática de este chat. Para los mensajes, usar el mismo formato `[fecha ISO] COORDINADOR: texto`. La máquina B permanece sin configurar hasta añadir su acceso a machines.local.json. El historial visible está acotado a las últimas 500 líneas; los registros completos de cada ejecución permanecen en `.nanoteam/runs/`.
+
+La interfaz no envía tareas ni inicia procesos: es un visor. Mantener el servidor activo para recibir nuevas salidas. No requiere paquetes externos ni servicios de hosting.
