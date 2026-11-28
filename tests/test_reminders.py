@@ -371,7 +371,7 @@ def test_una_salida_propuesta_por_el_llm_no_cierra(brain):
 @pytest.mark.parametrize(("mensaje", "texto_esperado"), [
     ("¿Qué recordatorios tengo?", "consulta"),
     ("Quiero cancelar mi recordatorio", "cancelación"),
-    ("Avísame en 10 minutos", "fecha y una hora concretas"),
+    ("Avísame en 3 minutos o en 5 minutos", "fecha y una hora concretas"),
     ("Avísame mañana a las 09:00", "fecha y una hora concretas"),
 ])
 def test_funciones_opcionales_no_provocan_una_creacion(brain, mensaje, texto_esperado):
@@ -390,6 +390,26 @@ def test_funciones_opcionales_no_provocan_una_creacion(brain, mensaje, texto_esp
     assert parametros(siguiente)["Estado"] == ("REM_CAPTURE" if texto_esperado == "fecha y una hora concretas" else "REM_CONFIRM")
     for helper in brain.values():
         helper.assert_not_called()
+
+
+@pytest.mark.parametrize(("mensaje", "fecha", "hora"), [
+    ("Pon una alarma dentro de 3 minutos", "2027-01-05", "12:03"),
+    ("Avísame en tres minutos", "2027-01-05", "12:03"),
+    ("Avísame dentro de una hora", "2027-01-05", "13:00"),
+    ("Avísame en dos días", "2027-01-07", "12:00"),
+])
+def test_duracion_relativa_calculada_por_el_backend(brain, mensaje, fecha, hora):
+    anterior = resumen(brain)
+    resultado = turno(brain, mensaje, anterior["agent_state"], propuesta(Fecha="2028-01-01", Hora="23:00"))
+    assert parametros(resultado)["Estado"] == "REM_CONFIRM"
+    assert parametros(resultado)["Reminder"]["Fecha"] == fecha
+    assert parametros(resultado)["Reminder"]["Hora"] == hora
+    brain["create_reminder"].assert_not_called()
+
+    turno(brain, "Sí", resultado["agent_state"])
+    brain["create_reminder"].assert_called_once_with(
+        text="Reunión", scheduled_at=f"{fecha} {hora}", tone="tono2"
+    )
 
 
 def test_recordar_cancelar_una_cita_es_una_creacion_normal(brain):

@@ -1,7 +1,7 @@
 import re
 import unicodedata
 from copy import deepcopy
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from PedidoPienso.state_machine import fingerprint, is_exit_request, next_state
@@ -55,6 +55,26 @@ def _parte_temporal(texto):
     temporal = "".join(letra for letra in unicodedata.normalize("NFD", temporal.casefold())
                        if not unicodedata.combining(letra))
     return re.sub(r"\b(?:con el texto|con texto|con el mensaje|que diga)\b.*", "", temporal)
+
+
+_DURACION = re.compile(r"\b(?:dentro de|en) ([0-9]{1,6}|[a-z]+) (minutos?|horas?|dias?)\b")
+_NUMEROS = {
+    "un": 1, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5,
+    "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "quince": 15,
+    "veinte": 20, "treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60,
+}
+_UNIDADES = {"minuto": "minutes", "hora": "hours", "dia": "days"}
+
+
+def _duracion_relativa(temporal):
+    coincidencias = _DURACION.findall(temporal)
+    if len(coincidencias) != 1 or re.search(rf"\b{_HORA}\b", temporal):
+        return None
+    cantidad, unidad = coincidencias[0]
+    valor = int(cantidad) if cantidad.isascii() and cantidad.isdigit() else _NUMEROS.get(cantidad)
+    if not valor:
+        return None
+    return timedelta(**{_UNIDADES[unidad.rstrip("s")]: valor})
 
 
 def _operacion_no_disponible(texto):
@@ -304,20 +324,25 @@ class ReminderAgent:
         recordatorio = parametros["Reminder"] | ediciones
         parametros["Reminder"] = self._datos_de_captura(recordatorio)
         if opcional == "relativa":
-            # Una corrección relativa no conserva silenciosamente la fecha anterior.
-            parametros["Reminder"]["Fecha"] = ""
             temporal = _parte_temporal(self.userMessageText)
-            horas_explicitas = set(re.findall(r"\b[0-9]{2}:[0-9]{2}(?::[0-9]{2})?\b", temporal))
-            if "Hora" in ediciones and not ediciones["Hora"].strip():
-                parametros["Reminder"]["Hora"] = ""
+            duracion = _duracion_relativa(temporal)
+            if duracion is not None:
+                momento = (self._now().astimezone(timezone.utc) + duracion).astimezone(self._timezone)
+                recordatorio.update(Fecha=momento.date().isoformat(), Hora=momento.strftime("%H:%M:%S"))
             else:
-                if len(horas_explicitas) > 1:
+                # Una corrección relativa no conserva silenciosamente la fecha anterior.
+                parametros["Reminder"]["Fecha"] = ""
+                horas_explicitas = set(re.findall(r"\b[0-9]{2}:[0-9]{2}(?::[0-9]{2})?\b", temporal))
+                if "Hora" in ediciones and not ediciones["Hora"].strip():
                     parametros["Reminder"]["Hora"] = ""
                 else:
-                    parametros["Reminder"]["Hora"] = (next(iter(horas_explicitas)) if horas_explicitas
-                                                       else self._datos_de_captura(recordatorio_anterior)["Hora"])
-            self._volver_a_captura("Indica una fecha y una hora concretas para el recordatorio.")
-            return
+                    if len(horas_explicitas) > 1:
+                        parametros["Reminder"]["Hora"] = ""
+                    else:
+                        parametros["Reminder"]["Hora"] = (next(iter(horas_explicitas)) if horas_explicitas
+                                                           else self._datos_de_captura(recordatorio_anterior)["Hora"])
+                self._volver_a_captura("Indica una fecha y una hora concretas para el recordatorio.")
+                return
         datos, error = self.validateReminder(recordatorio)
         if datos is None:
             self._volver_a_captura(error)

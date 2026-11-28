@@ -27,9 +27,11 @@ Reglas de extracción:
   una fecha pasada para hacerla futura ni conviertas expresiones relativas.
 - Omite el tono cuando no se indique. Los tonos disponibles son tono1, tono2
   y tono3. Si el usuario indica un tono distinto, devuelve tono1.
-- En una solicitud de consulta, cancelación, salida o una expresión relativa,
-  deja Reminder vacío. Usa REM_INFO_LIST para consulta, REM_CANCEL para
-  cancelar un recordatorio existente y REM_EXIT para salir de la conversación.
+- En una solicitud de consulta, cancelación o salida, deja Reminder vacío.
+  En una solicitud relativa, omite Fecha y Hora y extrae Texto y Tono si se
+  indican. El backend calcula las duraciones explícitas como «en 3 minutos».
+  Usa REM_INFO_LIST para consulta, REM_CANCEL para cancelar un recordatorio
+  existente y REM_EXIT para salir de la conversación.
 - Usa REM_CAPTURE para proponer datos. El backend valida, decide el estado,
   presenta el resumen y detecta la confirmación explícita. Deja Validado en
   No y los mensajes vacíos. No anuncies una creación.
