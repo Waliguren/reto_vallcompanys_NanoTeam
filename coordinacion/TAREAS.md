@@ -1,19 +1,21 @@
-# Cola inicial — pendiente de especificación por A
+# Cola vigente — mantener Brain
 
-Estado inicial de todas las tareas: BORRADOR. A puede partirlas en entregas más pequeñas y marcar LISTA cuando el contrato y los criterios estén concretados.
+Estados: LISTA para investigación/diseño; BORRADOR para implementación dependiente de contrato. No se ha iniciado ninguna tarea nueva. Los casos de negocio anteriores se conservan en TAREAS_ANTERIORES.md como referencia, no como asignación vigente.
 
-## T01 — Contrato y flujo conversacional
-Responsable de especificación/revisión: A. Implementación: B.
-Archivos: PedidoPienso/, tests/. Dependencias: especificación de A.
-Definir y probar normalización de respuestas malformadas, conservación del pedido entre turnos, captura, resumen, confirmación y salida. ModelName debe permanecer PedidoPienso. Una propuesta del LLM PP_CREATE o Validado=Si no autoriza crear. Corregir datos exige nuevo resumen y confirmación. Salir llama a end_conversation(); errores conservan conversación. En esta entrega, la creación permanece bloqueada hasta integrar la validación real de T02 y los controles de T03.
+## A01 — LISTA — Integración Brain y contrato de estados
+Responsable: Windows A. Entregar coordinacion/INTEGRACION_BRAIN.md y ESTADOS.md. Leer app.py, PedidoPienso y las guías. Documentar flujo reloj→Brain→/agent, entrada/salida exactas, previous_state, helpers y cierre. Separar contrato existente de propuestas. Definir eventos, transiciones e invariantes: captura, validación, resumen, confirmación, creación, error y salida. Una propuesta del LLM no habilita PP_CREATE. Correcciones invalidan confirmación. No modificar firmware ni registrar endpoints reales. Acordar con B la interfaz de state_machine.py.
 
-## T02 — Validación obligatoria y resolución
-Dependencia: contrato T01. Archivos: PedidoPienso/, tests/.
-Cubrir las reglas oficiales 1–8: una granja existente/vigente; lote activo con elección si hay varios; códigos oficiales obtenidos de Brain y aclaración ante matching ambiguo; varias líneas y silos; capacidad acumulada por silo; positivos y total inclusivo 5000–27000; MADRES según silo/programa; ENGORDE según etapa y consumos proyectados agregados, mínimos y máximos, sin medicado en última etapa. Cubrir los límites exactos y ambos lados de cada umbral. No aplicar etapas a MADRES. No habilitar opcionales de forma implícita.
+## A02 — BORRADOR — Implementar máquina de estados
+Depende de A01 revisada por Mac y acordada con B; entorno de ejecución operativo. Archivos: PedidoPienso/state_machine.py y tests/test_state_machine.py. Módulo sin efectos externos; transiciones deterministas, eventos de validación/rechazo/confirmación/corrección/salida. Probar confirmación obsoleta, estados inválidos y salida desde cualquier estado. B conserva las validaciones de negocio y los efectos reales.
 
-## T03 — Creación y pruebas de integración local
-Dependencias: T01 y T02. Archivos: PedidoPienso/, tests/.
-Aplanar líneas sin alterar cantidades, piensos, silos u observaciones. Crear únicamente el resumen vigente confirmado y validado. Con mocks comprobar cero llamadas a create_pedido en captura, error, consulta, salida o confirmación obsoleta; una llamada en un flujo válido normal. Verificar comportamiento ante fallo de Brain sin falso éxito. Analizar reintentos: no afirmar garantía global de exactamente una creación sin soporte de idempotencia del backend. Mantener build_result().
+## B01 — LISTA — Servidor compatible con Brain
+Responsable: Windows B. Inspeccionar app.py, call_LLM.py y GUIA_PARTICIPANTES.md. Entregar coordinacion/SERVIDOR.md: cómo ejecutar /health y /agent, probar contratos sin registrar ni llamar a servicios reales, integrar el módulo de A y conservar build_result(). Proponer cambios mínimos, sin reescribir infraestructura ya resuelta. Concretar con A el contrato del módulo de estados.
 
-## T04 — Revisión y demostración
-A revisa SHA entregado; B corrige. Ejecutar los seis casos de la checklist oficial, más capacidad acumulada, límites globales, cambio de pedido tras resumen y salida. Pruebas locales con mocks primero. La demostración real con Brain/reloj se realiza en el ordenador designado con la configuración del equipo y confirmación del operador para pedidos. Registrar qué se comprobó realmente y qué queda pendiente. Recordatorios sigue fuera de esta primera fase.
+## B02 — BORRADOR — Lógica de los agentes
+Depende del contrato A01/B01 y disponibilidad de A02 para integración de estados. Implementar las reglas obligatorias de PedidoPienso: matching oficial con aclaraciones, granja vigente, lote, capacidades acumuladas, programas MADRES/ENGORDE, consumos proyectados, límites 5000–27000, confirmación y cierre. Probar con Brain simulado. Integrar con el módulo de A, sin cambiarlo simultáneamente. Crear pedidos solo tras validar y confirmar el resumen vigente. Después abordar Recordatorios con sus reglas, no considerar terminado el reto con solo PedidoPienso.
+
+## B03 — LISTA para diseño; implementación pendiente — Audio adicional
+Diseñar servicio de transcripción para pruebas fuera del recorrido normal de Brain. Documentar formatos, límites de audio, errores y proveedor necesario; no inventar disponibilidad de modelos, claves ni GPU. Mantener endpoint separado y opción de pruebas sin proveedor real. La conexión de Brain a ese servicio no se presupone. Primero concretar para qué pruebas lo necesita el equipo.
+
+## M01 — Mac — Revisión e integración
+Revisar contratos y SHAs, incorporar tareas aceptadas y verificar flujo completo con mocks. Solo el ordenador designado registra el backend real del equipo. Mantener monitor y chat de salidas. No afirmar trabajo remoto activo sin procesos/salidas comprobados.
