@@ -11,3 +11,6 @@ Antes: Windows B con suite aprobada, DEVICE_ID de la etiqueta, ngrok apuntando a
 7. Si la creación pierde respuesta, comprobar el resultado en Brain antes de repetir. Los clientes de prueba no demuestran idempotencia del backend.
 
 Registrar: fecha/hora España, dispositivo del equipo, versión/commit, pasos observados, recibos y resultados, incidencias. No guardar tokens ni audios personales en Git. Hasta observar el sonido y la creación reales, marcar estos pasos PENDIENTES.
+
+## Estado de preparación actual
+Etiqueta confirmada: raton3. Backend Flask arrancado en Windows B, puerto5000. DEVICE_ID configurado localmente; no se publica config.py del equipo. Ngrok requiere autenticación (ERR_NGROK_4018). El operador debe obtener su authtoken en https://dashboard.ngrok.com/get-started/your-authtoken e instalarlo directamente en Windows B con `.\ngrok.exe config add-authtoken SU_TOKEN`. Después el coordinador puede abrir el túnel, guardar PUBLIC_ENDPOINT_URL terminada en /agent y registrar ese endpoint de raton3. No enviar el token por chat ni guardarlo en Git.

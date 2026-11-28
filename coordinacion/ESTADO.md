@@ -9,7 +9,7 @@
 - El chat permite enviar prompts y responder a los Windows, con cola por máquina, continuidad y salidas públicas.
 
 ## Límites y pendientes
-El usuario aún no conoce el DEVICE_ID de la etiqueta ni tiene preparada la URL ngrok. No se ha registrado un backend real ni probado el reloj, la creación real o el sonido. Seguir CHECKLIST_DEMO.md cuando estén disponibles esos datos. config.py, tokens y firmware permanecen intactos.
+El usuario ha identificado la etiqueta: raton3. DEVICE_ID está configurado únicamente en config.py local de Windows B. El backend está arrancado con Flask en 127.0.0.1:5000, sin auto-registro. Ngrok 3.39.13 está instalado, pero el túnel devuelve ERR_NGROK_4018 por falta de autenticación. Hace falta configurar su authtoken directamente en Windows B para obtener la URL y registrar el endpoint. No se ha registrado un backend en Brain ni probado el reloj, la creación real o el sonido. Seguir CHECKLIST_DEMO.md cuando estén disponibles esos datos. La configuración del reloj se mantiene local; tokens y firmware no se modificaron ni se publicaron.
 No se ha ejecutado la matriz Python 3.11/3.12 preferida. Los agentes son compatibles en sintaxis con esas versiones, pero esa ejecución no se afirma.
 La CLI de Codex no puede usar sus herramientas de sandbox en los Windows por un fallo de arranque; no se desactivó el aislamiento. Los Codex recibieron fuentes y entregaron código estructurado, el coordinador revisó/aplicó archivos y ejecutó pytest por SSH en el venv. Los informes distinguen generación, revisión estática y pruebas reales.
 
