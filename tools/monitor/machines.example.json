@@ -1,0 +1,20 @@
+{
+  "machines": [
+    {
+      "name": "Mac",
+      "role": "Coordinación e integración",
+      "local": true
+    },
+    {
+      "name": "Windows A",
+      "role": "Integración con Brain y estados",
+      "host": "USUARIO@IP",
+      "key": "~/.ssh/nanoteam_ed25519"
+    },
+    {
+      "name": "Windows B",
+      "role": "Servidor, audio y agentes",
+      "host": null
+    }
+  ]
+}
