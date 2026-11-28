@@ -22,7 +22,7 @@ from PedidoPienso.history import PedidoHistory
 from PedidoPienso.state_machine import is_exit_request
 from Recordatorios.ReminderAgent import ReminderAgent
 from Recordatorios.ReminderPrompt import ReminderPrompt
-from Recordatorios.incidents import IncidentStore, handle_incident, incidents_panel
+from Recordatorios.incidents import IncidentAgent, IncidentStore, incidents_panel
 from call_LLM import call_llm_json
 from config import (
     AUTO_REGISTER_ON_STARTUP,
@@ -232,7 +232,7 @@ def handle_pedido_pienso(payload):
 
 
 def handle_recordatorios(payload):
-    incident_result = handle_incident(payload, app.config["INCIDENT_STORE"]())
+    incident_result = IncidentAgent(app.config["INCIDENT_STORE"](), logger).handle(payload)
     if incident_result is not None:
         return incident_result
     agent = ReminderAgent(
@@ -240,6 +240,8 @@ def handle_recordatorios(payload):
         brain_api=build_recordatorios_brain_api(),
         logger=logger,
     )
+    if agent.offer_entry_options():
+        return agent.build_result()
     return run_llm_agent(agent, ReminderPrompt)
 
 

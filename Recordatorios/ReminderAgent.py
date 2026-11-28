@@ -240,6 +240,18 @@ class ReminderAgent:
             "Message_voice": saludo,
         }
 
+    def offer_entry_options(self):
+        parms = self.prevState.get("ModelParms")
+        if isinstance(parms, dict) and parms.get("Estado") not in (None, "REM_WAITING_REQUEST"):
+            return False
+        text = re.sub(r"[^a-z ]+", " ", self.userMessageText.casefold())
+        text = " ".join(text.split())
+        if not re.fullmatch(r"quiero (?:(?:anotar|crear|poner|programar) )?un recordatorio", text):
+            return False
+        self.set_message("Dime la fecha y la hora del recordatorio, o di «anota una incidencia» "
+                         "para registrar un parte.")
+        return True
+
     def load_previous_state(self):
         previous_state = self.payload.get("previous_state")
         if isinstance(previous_state, dict):

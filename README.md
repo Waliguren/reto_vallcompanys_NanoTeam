@@ -43,10 +43,10 @@ al mover el backend, guarda una copia con el servidor detenido y configura
 1. Arranca el backend y el túnel como en la guía oficial. En el mismo ordenador,
    abre `http://127.0.0.1:5000/incidencias`. Si usas otro `LOCAL_PORT`, cambia
    el puerto en la dirección.
-2. Con una conversación nueva, di «Recordatorios, anota una incidencia».
-   Si Brain no abre el flujo con esa frase, di «salir» si hay otra conversación
-   activa. Después, di «quiero crear un recordatorio» para entrar en el agente
-   y, antes de indicar fecha u hora, di «anota una incidencia».
+2. Si hay una conversación activa, di «salir». En una conversación nueva,
+   di «quiero anotar un recordatorio». Cuando el reloj te dé las opciones,
+   di «anota una incidencia». El agente interno `Incidencias` toma el control
+   del diálogo y Brain conserva la conversación bajo `Recordatorios`.
 3. Cuando el reloj pregunte dónde, di «granja 9, nave 2». Cuando pregunte qué
    ha pasado, di «el bebedero pierde agua».
 4. Comprueba el resumen y di «confirmo». El reloj dará el número de parte y el

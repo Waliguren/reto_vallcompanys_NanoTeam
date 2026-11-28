@@ -17,8 +17,9 @@ from PedidoPienso.state_machine import fingerprint, is_confirmation, is_exit_req
 
 MADRID = ZoneInfo("Europe/Madrid")
 START = re.compile(
-    r"(?:recordatorios[\s,:]+)?(?:anota|registra|reporta|quiero (?:anotar|registrar|reportar)) "
-    r"(?:una |un parte de )?incidencia"
+    r"(?:recordatorios[\s,:]+)?"
+    r"(?:anot[ao]|registr[ao]|report[ao]|crea|(?:quiero )?(?:anotar|registrar|reportar|crear)) "
+    r"(?:una |un parte de )?incidencia(?: por favor)?"
 )
 
 
@@ -85,70 +86,86 @@ def _field(value, limit):
     return value
 
 
-def _reply(message, draft=None):
-    return {
-        "reply": message,
-        "voice_reply": message,
-        "delete_conversation": draft is None,
-        "agent_state": {
-            "ModelName": "Recordatorios",
-            "ModelParms": {"Incidencia": draft} if draft is not None else {},
-            "Message_text": message,
-            "Message_voice": message,
-        },
-    }
+class IncidentAgent:
+    """Agente interno de Recordatorios para tramitar un parte de voz."""
 
+    NAME = "Incidencias"
+    PARENT = "Recordatorios"
+    ASK_LOCATION = "¿Dónde ha ocurrido la incidencia? Indica la granja y, si la sabes, la nave."
 
-def handle_incident(payload, store):
-    text = payload["user_text"]
-    command = _command(text)
-    previous = payload.get("previous_state")
-    parms = previous.get("ModelParms") if isinstance(previous, dict) else None
-    draft = parms.get("Incidencia") if isinstance(parms, dict) else None
-    if isinstance(draft, dict) and (
-        is_exit_request(text) or command in {"cancelar el parte", "cancelar la incidencia"}
-    ):
-        return _reply("He cerrado el parte sin guardar los cambios.")
+    def __init__(self, store, logger):
+        self.store = store
+        self.logger = logger
 
-    if START.fullmatch(command):
-        return _reply("¿Dónde ha ocurrido la incidencia? Indica la granja y, si la sabes, la nave.",
-                      {"id": uuid4().hex})
-    if not isinstance(draft, dict):
-        return None
+    def _reply(self, message, draft=None):
+        parms = {"AgenteInterno": self.NAME, "Incidencia": draft} if draft is not None else {}
+        return {
+            "reply": message,
+            "voice_reply": message,
+            "delete_conversation": draft is None,
+            "agent_state": {
+                "ModelName": self.PARENT,
+                "ModelParms": parms,
+                "Message_text": message,
+                "Message_voice": message,
+            },
+        }
 
-    draft_id = draft.get("id")
-    if not isinstance(draft_id, str) or not re.fullmatch(r"[0-9a-f]{32}", draft_id):
-        return _reply("El borrador ya no está disponible. Di «anota una incidencia» para empezar.")
+    def handle(self, payload):
+        """Devuelve None si el turno corresponde al flujo habitual de recordatorios."""
+        text = payload["user_text"]
+        command = " ".join(_command(text).split())
+        previous = payload.get("previous_state")
+        parms = previous.get("ModelParms") if isinstance(previous, dict) else None
+        draft = parms.get("Incidencia") if isinstance(parms, dict) else None
+        if draft is None and not START.fullmatch(command):
+            if isinstance(parms, dict) and parms.get("AgenteInterno") == self.NAME:
+                return self._reply("El borrador ya no está disponible. Di «anota una incidencia» para empezar.")
+            return None
 
-    location = _field(draft.get("location"), 100)
-    description = _field(draft.get("description"), 500)
-    if command in {"no", "corregir", "quiero corregir"} and location and description:
-        return _reply("Volvamos a empezar. ¿Dónde ha ocurrido la incidencia?", {"id": uuid4().hex})
+        if is_exit_request(text) or command in {"cancelar el parte", "cancelar la incidencia"}:
+            return self._reply("He cerrado el parte sin guardar los cambios.")
 
-    if not location:
-        location = "" if is_confirmation(text) else _field(text, 100)
+        if START.fullmatch(command):
+            return self._reply(self.ASK_LOCATION, {"id": uuid4().hex})
+        return self._continue(text, command, draft)
+
+    def _continue(self, text, command, draft):
+        draft_id = draft.get("id") if isinstance(draft, dict) else None
+        if not isinstance(draft_id, str) or not re.fullmatch(r"[0-9a-f]{32}", draft_id):
+            return self._reply("El borrador ya no está disponible. Di «anota una incidencia» para empezar.")
+
+        location = _field(draft.get("location"), 100)
+        description = _field(draft.get("description"), 500)
+        confirmed = is_confirmation(text)
+        if command in {"no", "corregir", "quiero corregir"} and location and description:
+            return self._reply(self.ASK_LOCATION, {"id": uuid4().hex})
+
         if not location:
-            return _reply("Indica una ubicación breve, por ejemplo, granja 9, nave 2.", {"id": draft_id})
-        return _reply("¿Qué ha pasado?", {"id": draft_id, "location": location})
-    if not description:
-        description = "" if is_confirmation(text) else _field(text, 500)
+            location = "" if confirmed else _field(text, 100)
+            if not location:
+                return self._reply(self.ASK_LOCATION, {"id": draft_id})
+            return self._reply("¿Qué ha pasado?", {"id": draft_id, "location": location})
         if not description:
-            return _reply("Describe brevemente el problema, por ejemplo, el bebedero pierde agua.",
-                          {"id": draft_id, "location": location})
+            description = "" if confirmed else _field(text, 500)
+            if not description:
+                return self._reply("Describe brevemente el problema, por ejemplo, el bebedero pierde agua.",
+                                   {"id": draft_id, "location": location})
 
-    details = {"id": draft_id, "location": location, "description": description}
-    summary_hash = fingerprint(details)
-    if draft.get("summary") == summary_hash and is_confirmation(text):
-        try:
-            incident_id = store.create(draft_id, location, description)
-        except (OSError, sqlite3.Error):
-            current_app.logger.exception("No se pudo guardar el parte local")
-            return _reply("No he podido guardar el parte. Di «confirmo» para reintentar.",
-                          {**details, "summary": summary_hash})
-        return _reply(f"Parte {incident_id} registrado.")
+        details = {"id": draft_id, "location": location, "description": description}
+        summary_hash = fingerprint(details)
+        if draft.get("summary") == summary_hash and confirmed:
+            try:
+                incident_id = self.store.create(draft_id, location, description)
+            except (OSError, sqlite3.Error):
+                self.logger.exception("No se pudo guardar el parte local")
+                return self._reply("No he podido guardar el parte. Di «confirmo» para reintentar.",
+                                   {**details, "summary": summary_hash})
+            return self._reply(f"Parte {incident_id} registrado.")
 
-    return _reply(f"Ubicación: {location}. Incidencia: {description}. ¿Guardo el parte? "
-                  "Di «confirmo», «corregir» o «salir».", {**details, "summary": summary_hash})
+        return self._reply(f"Ubicación: {location.rstrip('.')}. Incidencia: {description.rstrip('.')}. "
+                           "¿Guardo el parte? Di «confirmo», «corregir» o «salir».",
+                           {**details, "summary": summary_hash})
 
 
 incidents_panel = Blueprint("incidents", __name__, url_prefix="/incidencias")

@@ -160,7 +160,13 @@ def test_parte_por_voz_confirma_una_vez_y_se_resuelve_en_el_panel(backend, monke
         assert response.status_code == 200
         return response.json
 
-    start = turn("Recordatorios, anota una incidencia.")
+    entry = turn("Quiero anotar un recordatorio.")
+    assert "fecha y la hora" in entry["reply"]
+    assert "anota una incidencia" in entry["reply"]
+    assert entry["agent_state"]["ModelName"] == "Recordatorios"
+    start = turn("Anoto una incidencia.", entry["agent_state"])
+    assert start["agent_state"]["ModelName"] == "Recordatorios"
+    assert start["agent_state"]["ModelParms"]["AgenteInterno"] == "Incidencias"
     place = turn("Granja 9, nave 2", start["agent_state"])
     summary = turn("El bebedero pierde agua", place["agent_state"])
     assert "Granja 9, nave 2" in summary["voice_reply"]
@@ -183,6 +189,7 @@ def test_parte_por_voz_confirma_una_vez_y_se_resuelve_en_el_panel(backend, monke
     assert client.get("/incidencias/datos").json["incidents"] == []
     result = turn("confirmo", ambiguous["agent_state"])
     assert result["delete_conversation"] is True
+    assert result["agent_state"]["ModelParms"] == {}
     assert turn("confirmo", ambiguous["agent_state"]) == result
 
     page = client.get("/incidencias")
