@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Interfaz local, de solo lectura, para conversaciones de los workers NanoTeam."""
+"""Chat de NanoTeam: monitor y envío autenticado de prompts a los workers."""
 import argparse
 import base64
 from http.cookies import SimpleCookie
@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from monitor import ROOT, PROBE, command
+import dispatch
 
 HERE = Path(__file__).resolve().parent
 CONFIG = HERE.parent / 'machines.local.json'
@@ -44,6 +45,7 @@ def parse_messages(log):
             title = 'Sistema'
             for prefix, category, label in [
                 ('CODEX · ', 'assistant', 'Codex'),
+                ('USER · ', 'user', 'Tú'),
                 ('COORDINADOR: ', 'assistant', 'Coordinador'),
                 ('COMANDO · ', 'command', 'Comando'),
                 ('RESULTADO · ', 'result', 'Resultado'),
@@ -167,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if route == '/api/state':
             with LOCK:
-                body = json.dumps(STATE, ensure_ascii=False)
+                body = json.dumps({**STATE, 'jobs': dispatch.snapshot()}, ensure_ascii=False)
             self.respond(body, 'application/json; charset=utf-8')
         elif route == '/':
             self.respond((HERE / 'index.html').read_bytes())
@@ -175,8 +177,36 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
-        if not self.valid_host() or urlparse(self.path).path != '/login':
+        route = urlparse(self.path).path
+        if not self.valid_host() or route not in ('/login', '/api/prompts'):
             self.send_error(403)
+            return
+        if route == '/api/prompts':
+            if not self.authorized():
+                self.respond('{"error":"Debes iniciar sesión."}', 'application/json', 401)
+                return
+            if self.headers.get('X-NanoTeam-Request') != 'prompt' or self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
+                self.respond('{"error":"Solicitud no válida."}', 'application/json', 403)
+                return
+            origin = self.headers.get('Origin')
+            if origin and origin not in ('null', 'http://' + self.headers.get('Host', '')):
+                self.send_error(403)
+                return
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 100000:
+                    raise ValueError('Mensaje demasiado grande.')
+                payload = json.loads(self.rfile.read(size).decode())
+                if not isinstance(payload, dict):
+                    raise ValueError('Solicitud no válida.')
+                machines = json.loads(CONFIG.read_text())['machines']
+                machine = next((m for m in machines if m['name'] == payload.get('machine')), None)
+                if machine is None:
+                    raise ValueError('Máquina no válida.')
+                job = dispatch.submit(machine, payload.get('prompt'), payload.get('sandbox', 'read-only'), payload.get('request_id'))
+                self.respond(json.dumps({'job': job}), 'application/json', 202)
+            except (ValueError, UnicodeError) as error:
+                self.respond(json.dumps({'error': str(error)}), 'application/json', 400)
             return
         origin = self.headers.get('Origin')
         if origin and origin not in ('null', 'http://' + self.headers.get('Host', '')):
@@ -215,6 +245,7 @@ if __name__ == '__main__':
         code_path.chmod(0o600)
         if len(ACCESS_CODE) < 20:
             raise SystemExit('Código de acceso inválido: regenerar .nanoteam/chat-access-code')
+    dispatch.load()
     threading.Thread(target=poll, daemon=True).start()
     server = ThreadingHTTPServer(('0.0.0.0' if args.lan else '127.0.0.1', 8765), Handler)
     print('NanoTeam Chat: http://127.0.0.1:8765', flush=True)

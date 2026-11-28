@@ -2,7 +2,7 @@
 // Captura eventos públicos de Codex, no razonamiento interno ni credenciales.
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const repo = process.cwd();
 const promptFile = process.argv[2];
 const description = process.argv[3] || 'Tarea Codex';
@@ -20,7 +20,7 @@ catch { console.error('Ya existe worker.lock. Verifica si hay otra tarea activa 
 const run = path.join(dir, 'runs', new Date().toISOString().replace(/[:.]/g, '-'));
 fs.mkdirSync(run, { recursive: true });
 const live = path.join(dir, 'live.log');
-fs.writeFileSync(live, '');
+if (!fs.existsSync(live)) fs.writeFileSync(live, '');
 function log(text) {
   const message = '[' + new Date().toISOString() + '] ' + text + '\n';
   fs.appendFileSync(live, message);
@@ -44,17 +44,33 @@ function finish(code, error) {
   process.exitCode = code;
 }
 status('en curso');
+log('USER · ' + prompt);
 log('INICIO · ' + description + ' · sandbox ' + sandbox);
 const cli = path.join(process.env.APPDATA, 'npm', 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
-const child = spawn(process.execPath, [cli, '--no-daemon', 'exec', '--json', '--color', 'never',
-  '--sandbox', sandbox, '-C', repo, '-o', path.join(run, 'final.md'), '-'],
-  { cwd: repo, stdio: ['pipe', 'pipe', 'pipe'] });
+const sessionFile = path.join(dir, 'session-id');
+let session = fs.existsSync(sessionFile) ? fs.readFileSync(sessionFile, 'utf8').trim() : '';
+if (!/^[0-9a-f-]{36}$/i.test(session)) session = '';
+const args = [cli, '--no-daemon', '--sandbox', sandbox, '-C', repo, 'exec'];
+if (session) args.push('resume', '--json', '-o', path.join(run, 'final.md'), session, '-');
+else args.push('--json', '--color', 'never', '-o', path.join(run, 'final.md'), '-');
+const child = spawn(process.execPath, args, { cwd: repo, stdio: ['pipe', 'pipe', 'pipe'] });
+let completed = false;
+function stopCompletedTurn() {
+  // Tras el evento de fin, cerrar también posibles procesos auxiliares de la CLI.
+  if (finished) return;
+  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+  else child.kill();
+  finish(0);
+}
 let pending = '';
 function event(line) {
   fs.appendFileSync(path.join(run, 'events.jsonl'), line + '\n');
   let e;
   try { e = JSON.parse(line); } catch { log(line); return; }
   const item = e.item || {};
+  if (e.type === 'thread.started' && /^[0-9a-f-]{36}$/i.test(e.thread_id || '')) {
+    fs.writeFileSync(sessionFile, e.thread_id);
+  }
   if (item.type === 'agent_message' && item.text) log('CODEX · ' + item.text);
   else if (item.type === 'command_execution') {
     if (e.type === 'item.started') log('COMANDO · ' + item.command);
@@ -66,7 +82,11 @@ function event(line) {
   } else if (e.type === 'error' || e.type === 'turn.failed') {
     log('ERROR · ' + (e.message || e.error?.message || JSON.stringify(e)));
   } else if (e.type === 'turn.started') log('Codex ha iniciado el turno.');
-  else if (e.type === 'turn.completed') log('Codex ha terminado el turno.');
+  else if (e.type === 'turn.completed') {
+    completed = true;
+    log('Codex ha terminado el turno.');
+    setTimeout(stopCompletedTurn, 5000).unref();
+  }
 }
 child.stdout.setEncoding('utf8');
 child.stdout.on('data', chunk => {
@@ -80,5 +100,5 @@ child.stdout.on('data', chunk => {
 child.stderr.setEncoding('utf8');
 child.stderr.on('data', chunk => log('CLI · ' + chunk.trimEnd()));
 child.on('error', err => finish(1, err));
-child.on('close', code => { if (pending.trim()) event(pending); finish(code === null ? 1 : code); });
+child.on('close', code => { if (pending.trim()) event(pending); finish(completed ? 0 : (code === null ? 1 : code)); });
 child.stdin.end(prompt);

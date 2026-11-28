@@ -19,7 +19,7 @@ $processes = @(Get-CimInstance Win32_Process | Where-Object {
 })
 $task = $null
 $taskPath = Join-Path $repo '.nanoteam-task.json'
-if (Test-Path $taskPath) { try { $task = Get-Content -Raw $taskPath | ConvertFrom-Json } catch {} }
+if (Test-Path $taskPath) { try { $task = Get-Content -Raw -Encoding UTF8 $taskPath | ConvertFrom-Json } catch {} }
 $branch = git -C $repo branch --show-current 2>$null
 $commit = git -C $repo log -1 --format='%h %s' 2>$null
 [pscustomobject]@{ online=$true; running=($processes.Count -gt 0); branch="$branch"; commit="$commit"; task=$task } | ConvertTo-Json -Compress -Depth 5

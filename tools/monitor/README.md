@@ -46,11 +46,11 @@ Verificación Windows A: se recibieron mensajes agent_message, command_execution
 python3 tools/monitor/chat/server.py
 ```
 
-Abrir http://127.0.0.1:8765 en este Mac. El servidor es local y de solo lectura; reutiliza las conexiones SSH verificadas. Ofrece una conversación por máquina, mensajes legibles, comandos/resultados plegables, seguimiento automático y copia de conversación. Consulta las máquinas cada 3 segundos más la duración de SSH. El estado y la hora de la última consulta distinguen una desconexión de una máquina disponible.
+Abrir http://127.0.0.1:8765 en este Mac. El servidor reutiliza las conexiones SSH verificadas; permite ver conversaciones y enviar prompts autenticados a los Windows. Ofrece una conversación por máquina, mensajes legibles, comandos/resultados plegables, seguimiento automático y copia de conversación. Consulta las máquinas cada 3 segundos más la duración de SSH. El estado y la hora de la última consulta distinguen una desconexión de una máquina disponible.
 
 Windows A y B muestran los registros del worker. El Mac muestra los avances que el coordinador registra en `.nanoteam/coordinator.log`, no una copia automática de este chat. Para los mensajes, usar el mismo formato `[fecha ISO] COORDINADOR: texto`. La máquina B permanece sin configurar hasta añadir su acceso a machines.local.json. El historial visible está acotado a las últimas 500 líneas; los registros completos de cada ejecución permanecen en `.nanoteam/runs/`.
 
-La interfaz no envía tareas ni inicia procesos: es un visor. Mantener el servidor activo para recibir nuevas salidas. No requiere paquetes externos ni servicios de hosting.
+Mantener el servidor activo para recibir nuevas salidas y ejecutar los mensajes enviados. No requiere paquetes externos ni servicios de hosting.
 
 ### Acceso desde los ordenadores del equipo
 
@@ -63,3 +63,14 @@ El servidor escucha en la red local en el puerto 8765. En los Windows abrir `htt
 Los mensajes con bloques Markdown delimitados por tres acentos graves muestran un botón Copiar código por bloque. Se copia su contenido sin los delimitadores ni la etiqueta de lenguaje. En HTTP de red usa copia compatible con contextos no seguros; si el navegador rechaza copiar, permite seleccionar el código. La interfaz continúa siendo un visor: no refleja automáticamente código enviado a este chat de Codex salvo que el coordinador lo registre en el visor.
 
 Validación: acceso real desde Windows A (API sin sesión 401, login 303, API con sesión 200), entrada al visor desde su URL de red y confirmación Copiado en un bloque bash.
+
+
+### Escribir a los Codex de Windows
+
+Seleccionar Windows A/B, escribir el mensaje y pulsar Enviar. Consulta usa sandbox read-only; Desarrollo usa workspace-write. Se continúa exclusivamente la sesión que inició este worker, guardada en `.nanoteam/session-id`; no se retoma arbitrariamente la última sesión del usuario. Si no existe una sesión previa, se crea una. El prompt se registra en la conversación con autor Tú. Los mensajes sucesivos conservan el historial visible y sus informes por ejecución.
+
+Si un Codex está ejecutando un turno, los mensajes quedan en cola (máximo diez por máquina). Se envían al terminar ese turno: no interrumpen una herramienta ni responden a un cuadro de aprobación del sistema. Un turno que pregunta y finaliza puede recibir la respuesta como continuación. Hay un solo consumidor por máquina y el worker remoto usa bloqueo; no se ejecutan dos mensajes simultáneos del chat sobre el mismo proyecto. Un worker externo activo provoca error, sin sobreescribirlo ni reintentar automáticamente.
+
+El servidor del Mac mantiene abierta la conexión SSH durante cada ejecución. Si se reinicia, las tareas pendientes se marcan interrumpidas y no se reejecutan sin intervención; comprobar los procesos remotos antes de reenviar. Los mensajes y estados de cola se guardan localmente en `.nanoteam/dispatch/`, excluidos de Git. La API exige sesión del equipo para clientes remotos y una cabecera de aplicación para evitar envíos accidentales desde otra web. El identificador de petición evita duplicados del mismo envío.
+
+Validación del envío: siete pruebas de autorización/idempotencia/cola y dos turnos reales en Windows B, verificando que el segundo recordó la palabra del primero. La prueba de conversación no acredita que el sandbox de Windows A pueda ejecutar herramientas; ese fallo permanece separado.
