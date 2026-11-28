@@ -1,139 +1,348 @@
+import re
+from copy import deepcopy
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from PedidoPienso.state_machine import fingerprint, is_confirmation, is_exit_request, next_state
+from PedidoPienso.validation import (
+    PedidoInvalido,
+    ValidadorPedido,
+    aplanar_lineas,
+    combinar_pedido,
+    datos_del_efecto,
+    es_eco_lote,
+    leer_pedidos,
+)
+
+
+_MADRID = ZoneInfo('Europe/Madrid')
+_HUELLA = '_confirmation_fingerprint'
+_CONTEXT = '_validation_fingerprint'
+_BORRADOR = '_pedido_draft'
+_INCIERTOS = '_uncertain_creation_fingerprints'
+_LOTE_ORIGEN = '_lote_granja_origen'
+_MENSAJE_INCIERTO = (
+    'Brain no confirmó la creación. Comprueba si el pedido ya existe antes de reintentarlo.'
+)
+_CONSULTA = re.compile(
+    r'^\s*[¿¡]?\s*(?:(?:por favor|quiero|quisiera|me puedes|puedes|podrías)\s+)*'
+    r'(?:consulta|consultar|lista|listar|ver|muestra|muéstrame|dime|qué|cuáles|cuántos)'
+    r'\b[^.!?]*\b(?:granjas?|silos?|programas?|piensos?|pedidos?)\b',
+    re.IGNORECASE,
+)
+
+
 class PedidoPiensoAgent:
-    AGENT_NAME = "PedidoPienso"
-    EXIT_STATES = {"PP_EXIT"}
-    INFO_STATES = {
-        "PP_INFO_FARMS",
-        "PP_INFO_SILOS",
-        "PP_INFO_PROGRAM",
-        "PP_INFO_PEDIDO",
-    }
-    VALID_STATES = {
-        "PP_WAITING_REQUEST",
-        "PP_CAPTURE",
-        "PP_CONFIRM",
-        "PP_CREATE",
-        "PP_INFO_FARMS",
-        "PP_INFO_SILOS",
-        "PP_INFO_PROGRAM",
-        "PP_INFO_PEDIDO",
-        "PP_EXIT",
-    }
+    AGENT_NAME = 'PedidoPienso'
+    EXIT_STATES = {'PP_EXIT'}
+    INFO_STATES = {'PP_INFO_FARMS', 'PP_INFO_SILOS', 'PP_INFO_PROGRAM', 'PP_INFO_PEDIDO'}
+    VALID_STATES = {'PP_WAITING_REQUEST', 'PP_CAPTURE', 'PP_CONFIRM', 'PP_CREATE'} | EXIT_STATES | INFO_STATES
 
     def __init__(self, payload, brain_api, logger=None):
-        self.payload = payload or {}
+        self.payload = deepcopy(payload) if isinstance(payload, dict) else {}
         self.brain_api = brain_api
         self.logger = logger
-
-        self.userMessageText = (self.payload.get("user_text") or "").strip()
+        texto = self.payload.get('user_text')
+        self.userMessageText = texto.strip() if isinstance(texto, str) else ''
         self.prevState = self.load_previous_state()
-        self.chatGPTResponse = self.prevState
+        self.chatGPTResponse = self.build_default_state()
         self.delete_conversation_requested = False
+        self._propuesta = None
+        self._permiso_creacion = None
+        self._borrador_del_turno = None
+        self._creacion_intentada = False
+        self._lote_granja_origen = None
+        self._borrador_revalidado = None
+        self._pedido_autorizado = None
+
+    @staticmethod
+    def _now():
+        """Devuelve la hora de Madrid y permite fijarla en pruebas."""
+        return datetime.now(_MADRID)
 
     def run(self):
-        raise NotImplementedError("app.py debe orquestar el flujo del agente.")
+        raise NotImplementedError('app.py debe orquestar el flujo del agente.')
 
     def end_conversation(self):
-        """Solicita a Brain que elimine el contexto al terminar esta respuesta."""
+        """Solicita a Brain que borre la conversación tras responder."""
         self.delete_conversation_requested = True
 
     def build_default_pedido(self):
-        return {
-            "Granja": "",
-            "FechaPedido": "",
-            "LoteGranja": "",
-            "Lineas": [],
-            "Observaciones": "",
-        }
+        return {'Granja': '', 'FechaPedido': '', 'LoteGranja': '', 'Lineas': [], 'Observaciones': ''}
 
     def build_default_state(self):
+        saludo = 'Indica la granja y el pienso que quieres pedir.'
         return {
-            "ModelName": self.AGENT_NAME,
-            "ModelParms": {
-                "Pedido": [],
-                "Estado": "PP_WAITING_REQUEST",
-                "Validado": "No",
-            },
-            "Message_text": "Hola. Indicame que quieres hacer con el pedido de pienso.",
-            "Message_voice": "Hola. Indicame que quieres hacer con el pedido de pienso.",
+            'ModelName': self.AGENT_NAME,
+            'ModelParms': {'Pedido': [], 'Estado': 'PP_WAITING_REQUEST', 'Validado': 'No'},
+            'Message_text': saludo,
+            'Message_voice': saludo,
         }
 
     def load_previous_state(self):
-        previous_state = self.payload.get("previous_state")
-        if not isinstance(previous_state, dict):
-            return self.build_default_state()
-
-        if str(previous_state.get("ModelName") or "").strip() != self.AGENT_NAME:
-            return self.build_default_state()
-
-        return previous_state
+        previo = self.payload.get('previous_state')
+        if isinstance(previo, dict):
+            nombre = previo.get('ModelName')
+            if isinstance(nombre, str) and nombre.strip() == self.AGENT_NAME:
+                return deepcopy(previo)
+        return self.build_default_state()
 
     def set_llm_response(self, llm_response):
-        self.chatGPTResponse = llm_response
+        self._permiso_creacion = None
+        self._borrador_del_turno = None
+        self._borrador_revalidado = None
+        self._pedido_autorizado = None
+        self._propuesta = deepcopy(llm_response)
 
-    def validateResponse(self):
-        raise NotImplementedError(
-            "Implementa validateResponse para validar datos y estados."
-        )
+    def _leer_propuesta(self):
+        propuesta = self._propuesta
+        if not isinstance(propuesta, dict) or propuesta.get('ModelName', self.AGENT_NAME) != self.AGENT_NAME:
+            raise PedidoInvalido('La propuesta del pedido no tiene un formato válido.')
+        parametros = propuesta.get('ModelParms', {})
+        if not isinstance(parametros, dict):
+            raise PedidoInvalido('La propuesta del pedido no tiene un formato válido.')
+        for objeto, campos in ((propuesta, ('Message_text', 'Message_voice')),
+                              (parametros, ('Estado', 'Validado'))):
+            if any(campo in objeto and not isinstance(objeto[campo], str) for campo in campos):
+                raise PedidoInvalido('La propuesta del pedido no tiene un formato válido.')
+        if 'Estado' in parametros and parametros['Estado'] not in self.VALID_STATES:
+            raise PedidoInvalido('La propuesta contiene un estado desconocido.')
+        return leer_pedidos(parametros)
 
-    def processResponse(self):
-        raise NotImplementedError(
-            "Implementa processResponse para procesar los datos."
-        )
+    def _leer_estado_previo(self):
+        anterior = self.prevState.get('ModelParms')
+        if not isinstance(anterior, dict):
+            anterior = {}
+        estado = anterior.get('Estado')
+        if not isinstance(estado, str) or estado not in self.VALID_STATES:
+            estado = 'PP_WAITING_REQUEST'
+        try:
+            pedidos = leer_pedidos(anterior) or []
+        except PedidoInvalido:
+            pedidos = []
+        visible = pedidos[0] if pedidos else None
+        borrador, resumen_previo = visible, None
+        if estado == 'PP_CONFIRM' and visible is not None:
+            huella = anterior.get(_HUELLA)
+            contexto = anterior.get(_CONTEXT)
+            if (isinstance(huella, str) and fingerprint(visible) == huella
+                    and isinstance(contexto, str) and re.fullmatch(r'[0-9a-f]{64}', contexto)):
+                try:
+                    guardado = leer_pedidos({'Pedido': [anterior.get(_BORRADOR)]})
+                except PedidoInvalido:
+                    pass
+                else:
+                    borrador = guardado[0]
+                    resumen_previo = (huella, contexto)
+        inciertos = anterior.get(_INCIERTOS, [])
+        if not isinstance(inciertos, list):
+            inciertos = []
+        huellas_inciertas = sorted({
+            valor for valor in inciertos if isinstance(valor, str) and re.fullmatch(r'[0-9a-f]{64}', valor)
+        })
+        origen = anterior.get(_LOTE_ORIGEN)
+        self._lote_granja_origen = origen if isinstance(origen, str) and origen else None
+        if self._lote_granja_origen is None and resumen_previo:
+            self._lote_granja_origen = visible.get('Granja')
+        return estado, visible, borrador, resumen_previo, huellas_inciertas
 
     def validatePedido(self, pedido):
+        """Devuelve el pedido normalizado y los datos oficiales usados para validarlo."""
+        validador = ValidadorPedido(self.brain_api, self._now().astimezone(_MADRID).date())
+        self._borrador_revalidado = None
+        try:
+            return validador.validar(pedido, self._lote_granja_origen)
+        finally:
+            self._borrador_revalidado = validador.borrador
+            if validador.granja_resuelta is not None:
+                self._lote_granja_origen = validador.granja_resuelta
 
-        # TODO participantes:
-        # 1. Validar granja con brain_api["get_farm"](...)
-        # 2. Validar lotes con brain_api["get_farm_lots"](...)
-        # 3. Validar silos con brain_api["get_farm_silos"](...)
-        # 4. Validar programa con brain_api["get_farm_program"](...)
-        # 5. Validar piensos con brain_api["get_piensos"](...)
-        # 6. Validar una sola granja y maximo 27000 kg por pedido
-        raise NotImplementedError(
-            "Implementa validatePedido para validar los datos del pedido."
+    def validateResponse(self):
+        """Aplica las ediciones y concede el permiso solo tras una transición autorizada."""
+        self._permiso_creacion = None
+        self._borrador_del_turno = None
+        self._borrador_revalidado = None
+        self._pedido_autorizado = None
+        if self._creacion_intentada or self.delete_conversation_requested:
+            return
+        estado, visible, anterior, resumen_previo, inciertos = self._leer_estado_previo()
+        self.chatGPTResponse = self.build_default_state()
+        parametros = self.chatGPTResponse['ModelParms']
+        if inciertos:
+            parametros[_INCIERTOS] = inciertos
+
+        if is_exit_request(self.userMessageText):
+            parametros['Estado'] = next_state(estado, self.userMessageText, False, fingerprint({}), prefix='PP')
+            self.set_message('Has salido de PedidoPienso.')
+            return
+        parametros_propuesta = self._propuesta.get('ModelParms') if isinstance(self._propuesta, dict) else None
+        intencion = parametros_propuesta.get('Estado') if isinstance(parametros_propuesta, dict) else None
+        # El extractor solo puede impedir efectos con una consulta, nunca autorizarlos.
+        if _CONSULTA.match(self.userMessageText) or (isinstance(intencion, str) and intencion in self.INFO_STATES):
+            self._guardar_borrador(anterior)
+            self.handle_info_state('PP_INFO_PEDIDO')
+            return
+
+        borrador = anterior
+        try:
+            ediciones = self._leer_propuesta()
+            if ediciones and resumen_previo and is_confirmation(self.userMessageText):
+                # Un eco del resumen no convierte un lote o fecha automáticos en una elección.
+                edicion = ediciones[0]
+                for campo in ('LoteGranja', 'FechaPedido'):
+                    if campo not in anterior and campo in edicion and (
+                        (campo == 'LoteGranja' and es_eco_lote(edicion[campo], visible.get(campo)))
+                        or (campo == 'FechaPedido' and edicion[campo] == visible.get(campo))
+                    ):
+                        edicion.pop(campo)
+            # Un campo repetido por el extractor no cambia la granja de origen del lote.
+            # Cambiar la granja oficial invalida esa selección; se elige de nuevo después.
+            borrador = combinar_pedido(anterior, ediciones)
+            pedido, datos_oficiales = self.validatePedido(borrador)
+            borrador = self._borrador_revalidado
+        except PedidoInvalido as error:
+            if self._borrador_revalidado is not None:
+                borrador = self._borrador_revalidado
+            self._captura(borrador, str(error))
+            return
+
+        huella = fingerprint(pedido)
+        contexto = fingerprint(datos_oficiales)
+        if fingerprint(datos_del_efecto(pedido)) in inciertos:
+            self._captura(borrador, _MENSAJE_INCIERTO)
+            return
+        previa = resumen_previo[0] if resumen_previo and resumen_previo[1] == contexto else None
+        siguiente = next_state(estado, self.userMessageText, True, huella, previa, prefix='PP')
+        if siguiente == 'PP_CREATE':
+            self._permiso_creacion = (huella, contexto)
+            self._pedido_autorizado = deepcopy(pedido)
+            self._borrador_del_turno = deepcopy(borrador)
+            parametros.update(Estado=siguiente, Validado='Si', Pedido=[pedido])
+            self.set_message('Voy a crear el pedido de pienso.')
+        else:
+            self._mostrar_resumen(borrador, pedido, huella, contexto)
+
+    def _guardar_borrador(self, borrador):
+        parametros = self.chatGPTResponse['ModelParms']
+        parametros['Pedido'] = [] if borrador is None else [deepcopy(borrador)]
+
+    def _captura(self, borrador, mensaje):
+        parametros = self.chatGPTResponse['ModelParms']
+        parametros.update(Estado='PP_CAPTURE', Validado='No')
+        for clave in (_HUELLA, _CONTEXT, _BORRADOR):
+            parametros.pop(clave, None)
+        self._guardar_borrador(borrador)
+        if self._lote_granja_origen:
+            parametros[_LOTE_ORIGEN] = self._lote_granja_origen
+        self.set_message(mensaje)
+
+    def _mostrar_resumen(self, borrador, pedido, huella, contexto):
+        parametros = self.chatGPTResponse['ModelParms']
+        parametros.update(Estado='PP_CONFIRM', Validado='Si', Pedido=[pedido])
+        parametros.update({_HUELLA: huella, _CONTEXT: contexto, _BORRADOR: deepcopy(borrador),
+                           _LOTE_ORIGEN: pedido['Granja']})
+        lineas = ', '.join(
+            f"{linea['pienso']} {linea['kilos']} kg en silo {linea['silo']}"
+            for linea in aplanar_lineas(pedido)
         )
-        
+        fecha = pedido['FechaPedido']
+        fecha_legible = f'{fecha[6:8]}/{fecha[4:6]}/{fecha[:4]}'
+        observaciones = pedido['Observaciones']
+        detalle = f'Observaciones «{observaciones}».' if observaciones else 'Sin observaciones.'
+        self.set_message(
+            f"Granja {pedido['Granja']}, lote {pedido['LoteGranja']}, entrega {fecha_legible}. "
+            f'{lineas}. {detalle} ¿Confirmas el pedido?'
+        )
 
     def handle_info_state(self, estado):
-        model_parms = self.chatGPTResponse["ModelParms"]
-        model_parms["Validado"] = "No"
-        model_parms["Estado"] = "PP_CAPTURE"
+        parametros = self.chatGPTResponse['ModelParms']
+        pedidos = parametros['Pedido']
+        self._captura(pedidos[0] if pedidos else None, 'Las consultas de pienso aún no están disponibles.')
 
-        # TODO participantes:
-        # Implementar aqui las consultas informativas opcionales:
-        # - PP_INFO_FARMS
-        # - PP_INFO_SILOS
-        # - PP_INFO_PROGRAM
-        # - PP_INFO_PEDIDO
-        self.set_message(
-            f"Consulta informativa {estado} no implementada todavia."
-        )
+    def processResponse(self):
+        parametros = self.chatGPTResponse['ModelParms']
+        if parametros['Estado'] in self.EXIT_STATES and is_exit_request(self.userMessageText):
+            self.end_conversation()
+        elif parametros['Estado'] == 'PP_CREATE' and self._permiso_creacion is not None:
+            pedidos = parametros.get('Pedido')
+            self.createPedido(pedidos[0] if isinstance(pedidos, list) and len(pedidos) == 1 else None)
 
     def createPedido(self, pedido):
-        # TODO participantes:
-        # 1. Convertir el pedido a la estructura lines esperada por brain
-        # 2. Llamar a brain_api["create_pedido"](...)
-        raise NotImplementedError(
-            "Implementa createPedido() para crear el pedido real en brain."
-        )
+        """Consume el permiso antes de consultar de nuevo y llamar al helper de creación."""
+        parametros = self.chatGPTResponse['ModelParms']
+        permiso = self._permiso_creacion
+        self._permiso_creacion = None
+        if (permiso is None or self._creacion_intentada or self.delete_conversation_requested
+                or parametros['Estado'] != 'PP_CREATE' or parametros['Validado'] != 'Si'):
+            return None
+
+        borrador = self._borrador_del_turno
+        try:
+            actual = leer_pedidos({'Pedido': [pedido]})[0]
+            cambiado = fingerprint(actual) != permiso[0]
+            if cambiado:
+                # Los cambios efectivos se vuelven a resumir conservando el origen de los campos automáticos.
+                borrador = deepcopy(actual)
+                for campo in ('FechaPedido', 'LoteGranja'):
+                    if campo not in self._borrador_del_turno and actual.get(campo) == self._pedido_autorizado.get(campo):
+                        borrador.pop(campo, None)
+            normalizado, oficiales = self.validatePedido(borrador)
+            borrador = self._borrador_revalidado
+        except PedidoInvalido as error:
+            if self._borrador_revalidado is not None:
+                borrador = self._borrador_revalidado
+            self._captura(borrador, str(error))
+            return None
+
+        huella = fingerprint(normalizado)
+        contexto = fingerprint(oficiales)
+        efecto = fingerprint(datos_del_efecto(normalizado))
+        if efecto in parametros.get(_INCIERTOS, ()):
+            self._captura(borrador, _MENSAJE_INCIERTO)
+            return None
+        if cambiado or (huella, contexto) != permiso:
+            self._mostrar_resumen(borrador, normalizado, huella, contexto)
+            return None
+
+        self._creacion_intentada = True
+        try:
+            resultado = self.brain_api['create_pedido'](
+                granja=normalizado['Granja'],
+                fecha_pedido=normalizado['FechaPedido'],
+                lote_granja=normalizado['LoteGranja'],
+                lines=aplanar_lineas(normalizado),
+                observaciones=normalizado['Observaciones'],
+            )
+        except Exception:
+            # Brain puede haber recibido el pedido aunque la respuesta se haya perdido.
+            resultado = None
+        recibo = resultado.get('pedido') if isinstance(resultado, dict) else None
+        pedido_id = recibo.get('pedido_id') if isinstance(recibo, dict) else None
+        if type(pedido_id) is not int or pedido_id <= 0:
+            parametros.setdefault(_INCIERTOS, []).append(efecto)
+            self._captura(borrador, _MENSAJE_INCIERTO)
+            return None
+
+        parametros['Pedido'] = [normalizado]
+        parametros['PedidoId'] = pedido_id
+        self.set_message(f'Pedido {pedido_id} creado.', f'Pedido {pedido_id} creado.')
+        if self.should_end_conversation_after_create(resultado):
+            self.end_conversation()
+        return resultado
 
     def should_end_conversation_after_create(self, created_result):
-        # TODO participantes:
-        # Devuelve True si quieres cerrar el agente al crear pedido.
-        # Devuelve False si quieres seguir dentro del agente.
-        return False
-
+        return True
 
     def set_message(self, message_text, message_voice=None):
-        self.chatGPTResponse["Message_text"] = message_text
-        self.chatGPTResponse["Message_voice"] = message_voice or message_text
+        texto = (message_text.strip() if isinstance(message_text, str) else '') or 'Indícame qué necesitas.'
+        voz = (message_voice.strip() if isinstance(message_voice, str) else '') or texto
+        self.chatGPTResponse.update(Message_text=texto, Message_voice=voz)
 
     def build_result(self):
-        reply_text = (self.chatGPTResponse.get("Message_text") or "").strip()
-        reply_voice = (self.chatGPTResponse.get("Message_voice") or reply_text).strip()
+        estado = deepcopy(self.chatGPTResponse)
         return {
-            "reply": reply_text or "No tengo una respuesta valida ahora mismo.",
-            "voice_reply": reply_voice or reply_text,
-            "delete_conversation": self.delete_conversation_requested,
-            "agent_state": self.chatGPTResponse,
+            'reply': estado['Message_text'],
+            'voice_reply': estado['Message_voice'],
+            'delete_conversation': self.delete_conversation_requested,
+            'agent_state': estado,
         }
