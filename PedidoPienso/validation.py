@@ -681,14 +681,18 @@ class ValidadorPedido:
         granja = self.consultar_granja(referencia)
         return granja, self._silos(granja)
 
+    def capacidad_silo(self, silos, referencia):
+        silo = _resolver(referencia, [(s, f'Silo {s}') for s in silos], 'silo')
+        return silo, silos[silo]
+
     def compatibilidad(self, referencia, silo=None, pienso=None):
         granja, circuito = self._granja(referencia)
         silos = self._silos(granja)
         catalogo = self._catalogo()
         filas = self._programa(granja, circuito)
         if silo:
-            elegido = _resolver(silo, [(s, f'Silo {s}') for s in silos], 'silo')
-            seleccion = {elegido: silos[elegido]}
+            elegido, capacidad = self.capacidad_silo(silos, silo)
+            seleccion = {elegido: capacidad}
         else:
             seleccion = silos
         elegido_pienso = (_resolver(pienso, [(p, f[0]) for p, f in catalogo.items()], 'pienso')

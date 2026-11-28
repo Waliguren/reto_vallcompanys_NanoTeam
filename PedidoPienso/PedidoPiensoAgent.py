@@ -4,7 +4,7 @@ from copy import deepcopy
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from PedidoPienso.consultas import ESTADOS, filtros, responder, tipo_consulta
+from PedidoPienso.consultas import ESTADOS, RespuestaConsulta, filtros, responder, tipo_consulta
 from PedidoPienso.state_machine import fingerprint, is_confirmation, is_exit_request, next_state
 from PedidoPienso.validation import (
     PedidoInvalido,
@@ -256,7 +256,7 @@ class PedidoPiensoAgent:
         parametros = self.chatGPTResponse['ModelParms']
         parametros['Pedido'] = [] if borrador is None else [deepcopy(borrador)]
 
-    def _captura(self, borrador, mensaje):
+    def _captura(self, borrador, mensaje, voz=None):
         parametros = self.chatGPTResponse['ModelParms']
         parametros.update(Estado='PP_CAPTURE', Validado='No')
         for clave in (_HUELLA, _CONTEXT, _BORRADOR):
@@ -264,7 +264,7 @@ class PedidoPiensoAgent:
         self._guardar_borrador(borrador)
         if self._lote_granja_origen:
             parametros[_LOTE_ORIGEN] = self._lote_granja_origen
-        self.set_message(mensaje)
+        self.set_message(mensaje, voz)
 
     def _mostrar_resumen(self, borrador, pedido, huella, contexto):
         parametros = self.chatGPTResponse['ModelParms']
@@ -290,13 +290,13 @@ class PedidoPiensoAgent:
         try:
             respuesta = responder(estado, campos, borrador, validador, self.brain_api.get('pedido_history'))
         except PedidoInvalido as error:
-            respuesta = str(error)
+            respuesta = RespuestaConsulta(str(error))
         except (OSError, sqlite3.Error):
             if self.logger:
                 self.logger.exception('No se pudo consultar el historial de pedidos')
-            respuesta = 'No he podido consultar el historial. Inténtalo más tarde.'
-        self._captura(borrador, respuesta)
-        if respuesta.startswith('¿Para qué granja?'):
+            respuesta = RespuestaConsulta('No he podido consultar el historial. Inténtalo más tarde.')
+        self._captura(borrador, respuesta.texto, respuesta.voz)
+        if respuesta.texto.startswith('¿Para qué granja?'):
             self.chatGPTResponse['ModelParms']['ConsultaPendiente'] = estado
 
     def processResponse(self):

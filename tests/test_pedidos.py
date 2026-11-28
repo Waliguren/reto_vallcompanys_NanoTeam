@@ -675,6 +675,31 @@ def test_consultas_de_catalogo_y_granjas_no_hacen_pedidos(brain):
     brain['create_pedido'].assert_not_called()
 
 
+def test_voz_de_listas_conserva_detalle_en_pantalla_sin_leerlo_todo(brain):
+    farms = brain['get_farms'].return_value
+    farms['farms'].extend([granja('0010', 'Los Pinos'), granja('0011', 'La Font')])
+    farms['count'] += 2
+    resultado = turno(brain, '¿Qué granjas hay?')
+    assert '0011 La Font' in resultado['reply']
+    assert '3 granjas' in resultado['voice_reply']
+    assert 'La Font' not in resultado['voice_reply']
+
+    catalogo = turno(brain, 'Lista los piensos')
+    assert 'PM-11' in catalogo['reply']
+    assert 'PM-11' not in catalogo['voice_reply']
+    assert 'Dime la granja' in catalogo['voice_reply']
+
+
+def test_voz_da_el_maximo_solicitado_y_abrevia_si_falta_el_silo(engorde):
+    general = turno(engorde, 'Dime qué pienso puedo enviar a la granja 0009')
+    assert 'silo 3' in general['reply']
+    assert 'Dime el silo' in general['voice_reply']
+
+    concreto = turno(engorde, 'Dime cuánto puedo enviar de pienso a la granja 0009 en el silo 1')
+    assert concreto['voice_reply'] == 'CC-21, hasta 22300 kilos.'
+    engorde['create_pedido'].assert_not_called()
+
+
 def test_consulta_de_madres_filtra_por_silo_y_respeta_capacidad(brain):
     llm = {'ModelName': 'PedidoPienso', 'ModelParms': {
         'Estado': 'PP_INFO_PROGRAM', 'Consulta': {'Granja': 'Los Olivos', 'Silo': 'dos'},
