@@ -372,7 +372,7 @@ def test_una_salida_propuesta_por_el_llm_no_cierra(brain):
     ("¿Qué recordatorios tengo?", "consulta"),
     ("Quiero cancelar mi recordatorio", "cancelación"),
     ("Avísame en 3 minutos o en 5 minutos", "fecha y una hora concretas"),
-    ("Avísame mañana a las 09:00", "fecha y una hora concretas"),
+    ("Avísame el próximo lunes a las 09:00", "fecha y una hora concretas"),
 ])
 def test_funciones_opcionales_no_provocan_una_creacion(brain, mensaje, texto_esperado):
     inicial = resumen(brain)
@@ -397,6 +397,8 @@ def test_funciones_opcionales_no_provocan_una_creacion(brain, mensaje, texto_esp
     ("Avísame en tres minutos", "2027-01-05", "12:03"),
     ("Avísame dentro de una hora", "2027-01-05", "13:00"),
     ("Avísame en dos días", "2027-01-07", "12:00"),
+    ("Recuérdamelo dentro de media hora", "2027-01-05", "12:30"),
+    ("Ponme una alarma en treinta y cinco minutos", "2027-01-05", "12:35"),
 ])
 def test_duracion_relativa_calculada_por_el_backend(brain, mensaje, fecha, hora):
     anterior = resumen(brain)
@@ -419,6 +421,12 @@ def test_duracion_relativa_calculada_por_el_backend(brain, mensaje, fecha, hora)
     ("Avísame el 6 de enero de 2027 a las 8:15", "2027-01-06", "08:15"),
     ("Pon una alarma el 6/1/2027 a las 20:05", "2027-01-06", "20:05"),
     ("Pon una alarma el 2027-01-06 a las 20:05", "2027-01-06", "20:05"),
+    ("¿Me avisas mañana por la mañana a las nueve menos cuarto?", "2027-01-06", "08:45"),
+    ("Para pasado mañana a mediodía, pon una alarma", "2027-01-07", "12:00"),
+    ("Sobre las seis y veinticinco esta tarde, avísame", "2027-01-05", "18:25"),
+    ("Recuérdamelo para las ocho y cuarto p. m.", "2027-01-05", "20:15"),
+    ("8:30 p. m.", "2027-01-05", "20:30"),
+    ("Avísame el primero de febrero de 2027 a las dieciocho y treinta y cinco", "2027-02-01", "18:35"),
 ])
 def test_fecha_y_hora_explicitas_funcionan_sin_propuesta_temporal(brain, mensaje, fecha, hora):
     resultado = turno(brain, mensaje)
@@ -441,6 +449,66 @@ def test_hora_de_hoy_pasada_exige_correccion(brain):
     resultado = turno(brain, "Una alarma para hoy a las 8 de la mañana")
     assert parametros(resultado)["Estado"] == "REM_CAPTURE"
     assert "futuro" in resultado["reply"]
+    brain["create_reminder"].assert_not_called()
+
+
+def test_hora_sin_dia_ignora_una_fecha_inventada_por_el_extractor(brain):
+    resultado = turno(brain, "Recuérdame llamar, sobre las seis de la tarde", llm=propuesta(
+        Fecha="2027-01-06", Hora="18:00", Texto="Llamar",
+    ))
+    assert parametros(resultado)["Estado"] == "REM_CONFIRM"
+    assert parametros(resultado)["Reminder"]["Fecha"] == "2027-01-05"
+    assert parametros(resultado)["Reminder"]["Texto"] == "Llamar"
+    brain["create_reminder"].assert_not_called()
+
+
+def test_hora_sin_dia_ya_pasada_no_salta_a_manana(brain):
+    resultado = turno(brain, "09:15", llm=propuesta(Fecha="2027-01-06"))
+    assert parametros(resultado)["Estado"] == "REM_CAPTURE"
+    assert parametros(resultado)["Reminder"]["Fecha"] == "2027-01-05"
+    assert "futuro" in resultado["reply"]
+    brain["create_reminder"].assert_not_called()
+
+
+def test_cambio_de_hora_sin_fecha_conserva_el_dia_capturado(brain):
+    inicial = resumen(brain)
+    resultado = turno(brain, "Sobre las diecinueve y media", inicial["agent_state"], propuesta(Fecha="2027-01-05"))
+    assert parametros(resultado)["Estado"] == "REM_CONFIRM"
+    assert parametros(resultado)["Reminder"]["Fecha"] == "2027-08-20"
+    assert parametros(resultado)["Reminder"]["Hora"] == "19:30"
+    brain["create_reminder"].assert_not_called()
+
+
+def test_fecha_y_hora_citadas_no_se_usan_para_programar(brain):
+    resultado = turno(brain, "A las 18:00, avísame con el texto «mañana a las ocho»",
+                      llm=propuesta(Texto="mañana a las ocho"))
+    assert parametros(resultado)["Estado"] == "REM_CONFIRM"
+    assert parametros(resultado)["Reminder"]["Fecha"] == "2027-01-05"
+    assert parametros(resultado)["Reminder"]["Hora"] == "18:00"
+    brain["create_reminder"].assert_not_called()
+
+
+@pytest.mark.parametrize(("tono", "esperado"), [("dos", "tono2"), ("3", "tono3"), ("9", "tono1")])
+def test_texto_citado_antes_de_la_hora_y_tono_hablado(brain, tono, esperado):
+    mensaje = f"Recuérdame con el texto «Mañana comprueba el tono tres», a las 20:00 con tono {tono}"
+    resultado = turno(brain, mensaje, llm=propuesta(Texto="Mañana comprueba el tono tres"))
+    assert parametros(resultado)["Estado"] == "REM_CONFIRM"
+    assert parametros(resultado)["Reminder"]["Fecha"] == "2027-01-05"
+    assert parametros(resultado)["Reminder"]["Tono"] == esperado
+    brain["create_reminder"].assert_not_called()
+
+
+def test_dia_y_mes_sin_anio_no_se_convierten_en_hoy(brain):
+    resultado = turno(brain, "Avísame el 6/1 a las 20:00")
+    assert parametros(resultado)["Estado"] == "REM_CAPTURE"
+    assert parametros(resultado)["Reminder"]["Fecha"] == ""
+    brain["create_reminder"].assert_not_called()
+
+
+def test_no_elige_entre_hoy_y_manana(brain):
+    resultado = turno(brain, "Pon una alarma hoy o mañana a las 20:00")
+    assert parametros(resultado)["Estado"] == "REM_CAPTURE"
+    assert parametros(resultado)["Reminder"]["Fecha"] == ""
     brain["create_reminder"].assert_not_called()
 
 

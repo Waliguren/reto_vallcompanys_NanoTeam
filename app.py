@@ -9,12 +9,14 @@ Run locally:
 import logging
 from datetime import datetime
 from urllib.parse import urljoin
+from zoneinfo import ZoneInfo
 
 import requests
 from flask import Flask, jsonify, request
 
 from PedidoPienso.PedidoPiensoAgent import PedidoPiensoAgent
 from PedidoPienso.PedidoPiensoPrompt import PedidoPiensoPrompt
+from PedidoPienso.state_machine import is_exit_request
 from Recordatorios.ReminderAgent import ReminderAgent
 from Recordatorios.ReminderPrompt import ReminderPrompt
 from call_LLM import call_llm_json
@@ -27,6 +29,9 @@ from config import (
     LOCAL_PORT,
     PUBLIC_ENDPOINT_URL,
 )
+
+
+MADRID = ZoneInfo("Europe/Madrid")
 
 
 app = Flask(__name__)
@@ -185,22 +190,23 @@ def run_llm_agent(agent, prompt_text):
             "agent_state": agent.prevState,
         }
 
-    current_datetime_text = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    prompt_with_current_time = (
-        f"Fecha y hora actual: {current_datetime_text}\n\n"
-        f"{prompt_text}"
-    )
-
-    llm_response = call_llm_json(
-        brain_base_url=BRAIN_BASE_URL,
-        brain_token=BRAIN_TOKEN,
-        device_id=DEVICE_ID,
-        prompt_text=prompt_with_current_time,
-        previous_state=agent.prevState,
-        user_text=agent.userMessageText,
-        timeout_seconds=HTTP_TIMEOUT_SECONDS,
-        logger=logger,
-    )
+    llm_response = {}
+    if not is_exit_request(agent.userMessageText):
+        current_datetime_text = datetime.now(MADRID).strftime("%Y-%m-%d %H:%M:%S")
+        prompt_with_current_time = (
+            f"Fecha y hora actual en Europe/Madrid: {current_datetime_text}\n\n"
+            f"{prompt_text}"
+        )
+        llm_response = call_llm_json(
+            brain_base_url=BRAIN_BASE_URL,
+            brain_token=BRAIN_TOKEN,
+            device_id=DEVICE_ID,
+            prompt_text=prompt_with_current_time,
+            previous_state=agent.prevState,
+            user_text=agent.userMessageText,
+            timeout_seconds=HTTP_TIMEOUT_SECONDS,
+            logger=logger,
+        )
     agent.set_llm_response(llm_response)
     agent.validateResponse()
     agent.processResponse()

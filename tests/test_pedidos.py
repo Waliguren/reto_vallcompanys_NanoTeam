@@ -178,10 +178,25 @@ def test_rechaza_fuera_de_limites_sin_dividir(brain, kilos):
     rechazo(brain, pedido(Lineas=[linea('PM-10', kilos)]), '5000 y 27000')
 
 
-@pytest.mark.parametrize('kilos', [0, -1, True, False, float('nan'), float('inf'), 'NaN', 'Infinity', '', 'cinco', None])
+@pytest.mark.parametrize('kilos', [
+    0, -1, True, False, float('nan'), float('inf'), 'NaN', 'Infinity', '',
+    'cinco o seis', '-cinco mil', 'cinco kilos de pienso', None,
+])
 def test_rechaza_kilos_invalidos_aunque_el_total_de_otras_lineas_alcance(brain, kilos):
     datos = pedido(Lineas=[linea('PM-10', 6000), linea('PM-11', kilos)])
     rechazo(brain, datos, 'kilos')
+
+
+@pytest.mark.parametrize(('valor', 'kilos'), [
+    ('cinco mil kilos', 5000), ('seis mil doscientos cincuenta', 6250),
+    ('cinco coma cinco toneladas', 5500), ('5,5 t', 5500),
+    ('5 000,25 kg', 5000.25), ('5.000,25 kilos', 5000.25), ('5.000 kg', 5000),
+    ('5000.125 kg', 5000.125),
+])
+def test_normaliza_cantidades_dichas_con_unidades(brain, valor, kilos):
+    inicial = resumen(brain, pedido(Lineas=[linea('PM-10', valor)]))
+    assert parms(inicial)['Pedido'][0]['Lineas'][0]['LineasPienso'][0]['Kilos'] == kilos
+    brain['create_pedido'].assert_not_called()
 
 
 @pytest.mark.parametrize('exacto', ['5000.01', '4999.99'])
@@ -226,6 +241,42 @@ def test_alias_numerico_ambiguo_exige_codigo_literal(brain):
     rechazo(brain, pedido(Granja='granja 9'), 'opciones')
     inicial = resumen(brain, pedido(Granja='0009'))
     assert parms(inicial)['Pedido'][0]['Granja'] == '0009'
+
+
+@pytest.mark.parametrize('silo', ['al segundo', 'segundo silo', 'al dos', 'silo número dos'])
+def test_resuelve_codigos_dictados_y_silos_ordinales(engorde, silo):
+    inicial = resumen(engorde, pedido(
+        Granja='granja cero cero cero nueve',
+        Lineas=[linea('pienso ce ce veintiuno', 'tres toneladas', silo),
+                linea('CC dos uno', 'dos mil kilos', 'silo número uno')],
+    ))
+    assert 'CC-21 3000 kg en silo 2, CC-21 2000 kg en silo 1' in inicial['reply']
+    assert parms(inicial)['Pedido'][0]['Granja'] == '0009'
+    engorde['create_pedido'].assert_not_called()
+
+
+def test_fragmento_de_nombre_se_resuelve_solo_si_es_unico(brain):
+    inicial = resumen(brain, pedido(Granja='para la granja Olivos'))
+    assert parms(inicial)['Pedido'][0]['Granja'] == '0009'
+    brain['get_farms'].return_value = lista('farms', [
+        granja('0009', 'Los Olivos'), granja('0019', 'Olivos del Norte'),
+    ])
+    resultado = rechazo(brain, pedido(Granja='Olivos'), 'opciones')
+    assert '0009' in resultado['reply'] and '0019' in resultado['reply']
+
+
+def test_numero_dictado_no_se_corrige_con_matching_difuso(brain):
+    catalogo = brain['get_piensos'].return_value
+    catalogo['piensos'][0]['Descripcion'] = 'Lactación intensiva cinco'
+    rechazo(brain, pedido(Lineas=[linea('Lactación intensiva seis', 5000)]), 'coincidencia fiable')
+
+
+def test_pienso_dictado_pide_opciones_si_nombre_y_numero_colisionan(brain):
+    catalogo = brain['get_piensos'].return_value
+    catalogo['piensos'].extend([pienso('XP-10', 'Lactación intensiva'), pienso('PM-12', 'Lactación diez')])
+    catalogo['count'] += 2
+    resultado = rechazo(brain, pedido(Lineas=[linea('Lactación diez', 5000)]), 'opciones')
+    assert all(codigo in resultado['reply'] for codigo in ('PM-10', 'XP-10', 'PM-12'))
 
 
 def test_pienso_ambiguo_y_codigo_desconocido_no_se_imputan(brain):

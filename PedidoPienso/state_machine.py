@@ -5,22 +5,35 @@ import json
 import unicodedata
 
 
-_CONFIRMATIONS = frozenset({"si", "confirmo", "si confirmo", "adelante", "confirmar"})
+_CONFIRMATIONS = frozenset({
+    "si", "confirmo", "si confirmo", "adelante", "confirmar",
+    "si adelante", "si hazlo", "si confirmalo",
+})
 _EXIT_REQUESTS = frozenset({
     "salir",
     "quiero salir",
     "salir del agente",
     "salir de este agente",
+    "sal del agente",
+    "sal de este agente",
+    "quiero salir del agente",
     "terminar",
     "terminar conversacion",
     "terminar la conversacion",
     "volver al selector",
     "volver al menu",
+    "vuelve al menu",
+    "volver al menu principal",
+    "vuelve al menu principal",
+    "regresar al menu",
+    "quiero volver al menu",
     "cancelar",
     "cancelar conversacion",
     "cancelar la conversacion",
     "cerrar conversacion",
     "cerrar la conversacion",
+    "cierra la conversacion",
+    "termina la conversacion",
 })
 _PUNCTUATION = str.maketrans({",": " ", ".": " ", "¡": " ", "!": " ", "…": " "})
 
@@ -46,14 +59,18 @@ def _normalize_text(text):
     return " ".join(unaccented.translate(_PUNCTUATION).split())
 
 
+def _normalize_command(text):
+    return _normalize_text(text).removeprefix("por favor ").removesuffix(" por favor")
+
+
 def is_exit_request(text):
     """Reconoce órdenes completas de salida o de cierre de la conversación."""
-    return _normalize_text(text) in _EXIT_REQUESTS
+    return _normalize_command(text) in _EXIT_REQUESTS
 
 
 def is_confirmation(text):
-    """Reconoce «sí», «confirmo», «sí, confirmo», «adelante» y «confirmar»."""
-    return _normalize_text(text) in _CONFIRMATIONS
+    """Reconoce órdenes completas de confirmación sin correcciones ni dudas."""
+    return _normalize_command(text) in _CONFIRMATIONS
 
 
 def _validate_fingerprint(value, name):

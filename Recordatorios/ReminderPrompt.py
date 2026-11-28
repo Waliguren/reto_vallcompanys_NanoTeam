@@ -22,16 +22,21 @@ Reglas de extracción:
   indica que quiere una alarma sin texto, devuelve Texto como cadena vacía.
 - Si el usuario retira la fecha o la hora sin dar otra, devuelve la cadena
   vacía en el campo corregido. No sustituyas un dato dudoso por otro.
-- Acepta fechas concretas en YYYY-MM-DD, DD-MM-YYYY o DD/MM/YYYY y horarios
-  concretos en HH:MM o HH:MM:SS. No inventes fechas, horas ni años. No cambies
-  una fecha pasada para hacerla futura ni conviertas expresiones relativas.
-  Si hay una fecha completa dicha con palabras, normalízala a YYYY-MM-DD.
+- Entiende frases naturales, también si el usuario aporta un solo dato en una
+  respuesta breve. Normaliza una fecha completa, numérica o dicha con palabras,
+  a YYYY-MM-DD. Normaliza horas inequívocas como «a las ocho y cuarto de la
+  tarde» a HH:MM o HH:MM:SS. No es necesario que la frase tenga un formato fijo.
+- Si solo indica la hora, omite Fecha: el backend usa el día de la solicitud
+  en España o conserva la fecha ya capturada. No inventes fechas, horas ni años.
+  No conviertas una fecha pasada en futura ni elijas entre alternativas.
+  Si la hora o fecha es dudosa, deja vacío el campo que requiere aclaración.
 - Omite el tono cuando no se indique. Los tonos disponibles son tono1, tono2
-  y tono3. Si el usuario indica un tono distinto, devuelve tono1.
+  y tono3. Interpreta «tono dos» como tono2 y «tono tres» como tono3.\n  Si el usuario indica un tono distinto, devuelve tono1.
 - En una solicitud de consulta, cancelación o salida, deja Reminder vacío.
-  Si dice «hoy», omite Fecha y extrae la hora indicada. Si indica una duración
-  como «en 3 minutos», omite Fecha y Hora. En ambos casos extrae Texto y Tono
-  si se indican. El backend calcula la fecha y la hora cuando corresponda.
+  Si dice «hoy», «mañana» o «pasado mañana», omite Fecha y extrae la hora
+  indicada. Si da una duración como «en tres minutos», omite Fecha y Hora.
+  El backend calcula esos valores. Extrae Texto y Tono si los dice. El contenido
+  de un mensaje citado o después de «con el texto» no indica cuándo avisar.
   Usa REM_INFO_LIST para consulta, REM_CANCEL para cancelar un recordatorio
   existente y REM_EXIT para salir de la conversación.
 - Usa REM_CAPTURE para proponer datos. El backend valida, decide el estado,

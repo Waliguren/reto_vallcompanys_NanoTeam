@@ -51,72 +51,120 @@ def _texto_utf8(valor):
 
 def _parte_temporal(texto):
     """Separa la programación del texto citado o introducido como mensaje."""
-    temporal = re.sub(r'["“«][^"”»]*["”»]', " ", texto)
+    cita = r'(?:"[^"]*"|“[^”]*”|«[^»]*»)'
+    introduccion = r"\b(?:con el texto|con texto|con el mensaje|que diga)\b"
+    temporal = re.sub(introduccion + r"\s*" + cita, " ", texto, flags=re.IGNORECASE)
+    temporal = re.sub(cita, " ", temporal)
     temporal = "".join(letra for letra in unicodedata.normalize("NFD", temporal.casefold())
                        if not unicodedata.combining(letra))
-    return re.sub(r"\b(?:con el texto|con texto|con el mensaje|que diga)\b.*", "", temporal)
+    return " ".join(re.sub(introduccion + r".*", "", temporal).split())
 
 
-_DURACION = re.compile(r"\b(?:dentro de|en) ([0-9]{1,6}|[a-z]+) (minutos?|horas?|dias?)\b")
 _NUMEROS = {
-    "un": 1, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5,
-    "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12, "quince": 15,
-    "veinte": 20, "treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60,
+    "cero": 0, "un": 1, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4,
+    "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10,
+    "once": 11, "doce": 12, "trece": 13, "catorce": 14, "quince": 15, "dieciseis": 16,
+    "diecisiete": 17, "dieciocho": 18, "diecinueve": 19, "veinte": 20,
+    "veintiun": 21, "veintiuno": 21, "veintiuna": 21, "veintidos": 22, "veintitres": 23,
+    "veinticuatro": 24, "veinticinco": 25, "veintiseis": 26, "veintisiete": 27,
+    "veintiocho": 28, "veintinueve": 29, "treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60,
 }
+_DECENA = r"(?:treinta|cuarenta|cincuenta) y (?:un[oa]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)"
+_NUMERO = rf"(?:{_DECENA}|{'|'.join(sorted(_NUMEROS, key=len, reverse=True))})"
 _UNIDADES = {"minuto": "minutes", "hora": "hours", "dia": "days"}
-
-
+_DURACION = re.compile(
+    r"\b(?:dentro de|en) (?:(?P<fraccion>media hora|(?:un )?cuarto de hora)"
+    rf"|(?P<n>[0-9]{{1,6}}|{_NUMERO}|[a-z]+) (?P<unidad>minutos?|horas?|dias?))\b"
+)
 _MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
           "septiembre", "octubre", "noviembre", "diciembre")
 _FECHA_EXPLICITA = re.compile(
     r"\b(?:(?P<iso>[0-9]{4}-[0-9]{2}-[0-9]{2})|"
-    r"(?P<dia>[0-9]{1,2})(?:(?P<sep>[-/])(?P<mes>[0-9]{1,2})(?P=sep)|"
-    r" de (?P<nombre>" + "|".join(_MESES) + r") de(?:l)? )(?P<anio>[0-9]{4}))\b"
+    r"(?P<dia>[0-9]{1,2})(?P<sep>[-/])(?P<mes>[0-9]{1,2})(?P=sep)(?P<anio>[0-9]{4})|"
+    rf"(?P<dia_dicho>[0-9]{{1,2}}|{_NUMERO}|primero) de "
+    rf"(?P<nombre>{'|'.join(_MESES)}) de(?:l)? (?P<anio_dicho>[0-9]{{4}}))\b"
 )
+_DIA_RELATIVO = re.compile(r"\b(?:pasado manana|(?<!la )(?<!esta )manana|hoy|esta (?:manana|tarde|noche))\b")
+_DIAS_RELATIVOS = {"manana": 1, "pasado manana": 2}
+_DIA_INCOMPLETO = re.compile(
+    rf"\b(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo|"
+    rf"(?:el )?dia (?:[0-9]{{1,2}}|{_NUMERO})|[0-9]{{1,2}}[-/][0-9]{{1,2}}|"
+    rf"(?:[0-9]{{1,2}}|{_NUMERO}) de (?:{'|'.join(_MESES)}))\b"
+)
+_PISTA_HORA = r"(?:(?:a|para|sobre|hacia)(?: eso de)? la(?:s)?|a eso de las)"
 _HORA_EXPLICITA = re.compile(
-    r"\b(?:(?:a la(?:s)? )(?P<hora>[0-9]{1,2}|[a-z]+)(?::(?P<minuto>[0-9]{2})(?::(?P<segundo>[0-9]{2}))?)?"
-    r"(?: y (?P<fraccion>media|cuarto))?(?: de la (?P<franja>manana|tarde|noche|madrugada))?\b(?! y )|(?P<reloj>[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?))\b"
+    rf"\b(?:(?:{_PISTA_HORA} )(?P<hora>[0-9]{{1,2}}|{_NUMERO})"
+    rf"(?:[:.](?P<minuto>[0-9]{{2}})(?::(?P<segundo>[0-9]{{2}}))?|"
+    rf" (?P<operacion>y|menos) (?P<fraccion>media|(?:un )?cuarto|[0-9]{{1,2}}|{_NUMERO}))?"
+    r"(?: de (?:la|esta) (?P<franja>manana|tarde|noche|madrugada)| ?(?P<meridiano>[ap]\.? ?m\.?))?"
+    r"\b(?![:.]?[0-9]|:| (?:y|menos) (?:[0-9]|media|cuarto))"
+    r"|(?P<reloj>[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)(?: ?(?P<reloj_meridiano>[ap]\.? ?m\.?))?"
+    r"|(?P<nombre>medianoche|mediodia))\b"
 )
+
+
+def _numero(expresion):
+    if expresion.isascii() and expresion.isdigit():
+        return int(expresion)
+    partes = expresion.split(" y ", 1)
+    if all(parte in _NUMEROS for parte in partes):
+        return sum(_NUMEROS[parte] for parte in partes)
+    return None
 
 
 def _fecha_explicita(coincidencia):
     if coincidencia["iso"]:
         return coincidencia["iso"]
-    mes = int(coincidencia["mes"]) if coincidencia["mes"] else _MESES.index(coincidencia["nombre"]) + 1
-    return f"{coincidencia['anio']}-{mes:02d}-{int(coincidencia['dia']):02d}"
+    if coincidencia["dia"]:
+        return f"{coincidencia['anio']}-{int(coincidencia['mes']):02d}-{int(coincidencia['dia']):02d}"
+    mes = _MESES.index(coincidencia["nombre"]) + 1
+    dia = 1 if coincidencia["dia_dicho"] == "primero" else _numero(coincidencia["dia_dicho"])
+    return f"{coincidencia['anio_dicho']}-{mes:02d}-{dia:02d}"
 
 
-def _hora_explicita(coincidencia):
+def _hora_meridiano(hora, meridiano):
+    # La validación de horas rechaza 24:00 cuando AM/PM no admite el valor.
+    return hora % 12 + (12 if meridiano.startswith("p") else 0) if 1 <= hora <= 12 else 24
+
+
+def _hora_explicita(coincidencia, contexto=None):
     if coincidencia["reloj"]:
         hora, resto = coincidencia["reloj"].split(":", 1)
-        return f"{int(hora):02d}:{resto}"
-    texto = coincidencia["hora"]
-    hora = int(texto) if texto.isdigit() else _NUMEROS.get(texto)
-    if hora is None:
-        return None
-    if coincidencia["franja"] in ("tarde", "noche") and 1 <= hora < 12:
+        hora = int(hora)
+        if coincidencia["reloj_meridiano"]:
+            hora = _hora_meridiano(hora, coincidencia["reloj_meridiano"])
+        return f"{hora:02d}:{resto}"
+    if coincidencia["nombre"]:
+        return "00:00" if coincidencia["nombre"] == "medianoche" else "12:00"
+    hora = _numero(coincidencia["hora"])
+    franja, meridiano = coincidencia["franja"] or contexto, coincidencia["meridiano"]
+    if meridiano:
+        hora = _hora_meridiano(hora, meridiano)
+    elif franja in ("tarde", "noche") and 1 <= hora < 12:
         hora += 12
-    elif coincidencia["franja"] in ("manana", "madrugada") and hora == 12:
+    elif franja in ("manana", "madrugada", "noche") and hora == 12:
         hora = 0
-    minuto = coincidencia["minuto"] or {"media": "30", "cuarto": "15"}.get(coincidencia["fraccion"], "00")
+    fraccion = coincidencia["fraccion"]
+    minuto = int(coincidencia["minuto"] or "0")
+    if fraccion:
+        minuto = 30 if fraccion == "media" else 15 if fraccion.endswith("cuarto") else _numero(fraccion)
+    if coincidencia["operacion"] == "menos" and 0 <= hora < 24 and 0 < minuto < 60:
+        hora, minuto = (hora - 1) % 24, 60 - minuto
     segundo = f":{coincidencia['segundo']}" if coincidencia["segundo"] else ""
-    return f"{hora:02d}:{minuto}{segundo}"
+    return f"{hora:02d}:{minuto:02d}{segundo}"
 
 
-def _duracion_relativa(temporal):
-    coincidencias = _DURACION.findall(temporal)
-    if len(coincidencias) != 1 or re.search(rf"\b{_HORA}\b", temporal):
-        return None
-    cantidad, unidad = coincidencias[0]
-    valor = int(cantidad) if cantidad.isascii() and cantidad.isdigit() else _NUMEROS.get(cantidad)
-    if not valor:
-        return None
-    return timedelta(**{_UNIDADES[unidad.rstrip("s")]: valor})
+def _duracion_relativa(coincidencia):
+    if coincidencia["fraccion"]:
+        return timedelta(minutes=30 if coincidencia["fraccion"] == "media hora" else 15)
+    valor = _numero(coincidencia["n"])
+    if valor:
+        return timedelta(**{_UNIDADES[coincidencia["unidad"].rstrip("s")]: valor})
+    return None
 
 
 def _operacion_no_disponible(texto):
     """Reconoce peticiones directas de funciones opcionales a partir del mensaje."""
-    texto_sin_contenido = _parte_temporal(texto)
     sin_tildes = "".join(
         letra for letra in unicodedata.normalize("NFD", texto.casefold())
         if not unicodedata.combining(letra)
@@ -139,13 +187,6 @@ def _operacion_no_disponible(texto):
             r"muestrame|ensename|dime|decir|que|cuales|cuantos|cuantas|tengo)\b", texto
         ) or re.fullmatch(r"(?:mis )?(?:recordatorios|alarmas)(?: activ[oa]s)?", texto):
             return "REM_INFO_LIST"
-    temporal = texto_sin_contenido
-    if not _FECHA_EXPLICITA.search(temporal):
-        if re.search(
-            r"\b(?:hoy|(?<!la )manana|esta tarde|esta noche|lunes|martes|miercoles|jueves|viernes|sabado|domingo|"
-            r"(?:en|dentro de) (?:[0-9]+|[a-z]+) (?:minutos?|horas?|dias?))\b", temporal
-        ):
-            return "relativa"
     return None
 
 
@@ -166,6 +207,7 @@ class ReminderAgent:
         self.logger = logger
         texto = self.payload.get("user_text")
         self.userMessageText = texto.strip() if isinstance(texto, str) else ""
+        self._instante_peticion = self._now()
         self.prevState = self.load_previous_state()
         self.chatGPTResponse = self.build_default_state()
         self.delete_conversation_requested = False
@@ -186,7 +228,7 @@ class ReminderAgent:
         return {"ReminderId": "", "Texto": "", "Fecha": "", "Hora": "", "Tono": "tono1"}
 
     def build_default_state(self):
-        saludo = "Dime la fecha y la hora del recordatorio que quieres crear."
+        saludo = "¿A qué hora quieres el recordatorio? Si es para otro día, dime también la fecha."
         return {
             "ModelName": self.AGENT_NAME,
             "ModelParms": {
@@ -359,44 +401,11 @@ class ReminderAgent:
             return
 
         recordatorio = parametros["Reminder"] | ediciones
+        error_temporal = self._aplicar_programacion(recordatorio, recordatorio_anterior, ediciones)
         parametros["Reminder"] = self._datos_de_captura(recordatorio)
-        temporal = _parte_temporal(self.userMessageText)
-        fechas = {_fecha_explicita(m) for m in _FECHA_EXPLICITA.finditer(temporal)}
-        horas = {_hora_explicita(m) for m in _HORA_EXPLICITA.finditer(temporal)} - {None}
-        hoy = self._now().astimezone(self._timezone).date().isoformat()
-        if re.search(r"\bhoy\b", temporal):
-            fechas.add(hoy)
-        if len(fechas) > 1 or len(horas) > 1:
-            for campo, opciones in (("Fecha", fechas), ("Hora", horas)):
-                if len(opciones) > 1:
-                    parametros["Reminder"][campo] = ""
-            self._volver_a_captura("Indica una sola fecha y una sola hora para el recordatorio.")
+        if error_temporal:
+            self._volver_a_captura(error_temporal)
             return
-        if fechas and (opcional != "relativa" or re.search(r"\bhoy\b", temporal)):
-            recordatorio["Fecha"] = next(iter(fechas))
-        if horas and (opcional != "relativa" or fechas):
-            recordatorio["Hora"] = next(iter(horas))
-            if not recordatorio["Fecha"] and "Fecha" not in ediciones:
-                recordatorio["Fecha"] = hoy
-        if opcional == "relativa" and not fechas:
-            duracion = _duracion_relativa(temporal)
-            if duracion is not None:
-                momento = (self._now().astimezone(timezone.utc) + duracion).astimezone(self._timezone)
-                recordatorio.update(Fecha=momento.date().isoformat(), Hora=momento.strftime("%H:%M:%S"))
-            else:
-                # Una corrección relativa no conserva silenciosamente la fecha anterior.
-                parametros["Reminder"]["Fecha"] = ""
-                horas_explicitas = set(re.findall(r"\b[0-9]{2}:[0-9]{2}(?::[0-9]{2})?\b", temporal))
-                if "Hora" in ediciones and not ediciones["Hora"].strip():
-                    parametros["Reminder"]["Hora"] = ""
-                else:
-                    if len(horas_explicitas) > 1:
-                        parametros["Reminder"]["Hora"] = ""
-                    else:
-                        parametros["Reminder"]["Hora"] = (next(iter(horas_explicitas)) if horas_explicitas
-                                                           else self._datos_de_captura(recordatorio_anterior)["Hora"])
-                self._volver_a_captura("Indica una fecha y una hora concretas para el recordatorio.")
-                return
         datos, error = self.validateReminder(recordatorio)
         if datos is None:
             self._volver_a_captura(error)
@@ -419,6 +428,50 @@ class ReminderAgent:
             self.set_message("Voy a crear el recordatorio.")
         else:
             self._mostrar_resumen(datos, huella)
+
+    def _aplicar_programacion(self, recordatorio, anterior, ediciones):
+        temporal = _parte_temporal(self.userMessageText)
+        tonos = set(re.findall(r"\btono\s*(uno|dos|tres|[0-9]{1,6})\b", temporal))
+        if len(tonos) == 1:
+            recordatorio["Tono"] = f"tono{_numero(next(iter(tonos)))}"
+        dia_peticion = self._instante_peticion.astimezone(self._timezone).date()
+        fechas = {_fecha_explicita(m) for m in _FECHA_EXPLICITA.finditer(temporal)}
+        fechas.update(
+            (dia_peticion + timedelta(days=_DIAS_RELATIVOS.get(m[0], 0))).isoformat()
+            for m in _DIA_RELATIVO.finditer(temporal)
+        )
+        franjas = set(re.findall(r"\b(?:esta|por la) (manana|tarde|noche|madrugada)\b", temporal))
+        contexto = next(iter(franjas)) if len(franjas) == 1 else None
+        horas = {_hora_explicita(m, contexto) for m in _HORA_EXPLICITA.finditer(temporal)}
+        duraciones = list(_DURACION.finditer(temporal))
+        dia_incompleto = not fechas and _DIA_INCOMPLETO.search(temporal)
+
+        if len(fechas) > 1 or len(horas) > 1:
+            if len(fechas) > 1 or dia_incompleto:
+                recordatorio["Fecha"] = ""
+            if len(horas) > 1:
+                recordatorio["Hora"] = ""
+            return "Indica una sola fecha y una sola hora para el recordatorio."
+        if duraciones or dia_incompleto:
+            intervalo = _duracion_relativa(duraciones[0]) if len(duraciones) == 1 else None
+            if intervalo and not (fechas or horas or dia_incompleto):
+                destino = (self._instante_peticion.astimezone(timezone.utc) + intervalo).astimezone(self._timezone)
+                recordatorio.update(Fecha=destino.date().isoformat(), Hora=destino.strftime("%H:%M:%S"))
+                return None
+            # Una fecha o duración pendiente de aclaración no conserva el día anterior.
+            recordatorio["Fecha"] = ""
+            recordatorio["Hora"] = "" if ediciones.get("Hora") == "" else next(iter(horas), anterior.get("Hora", ""))
+            return "Indica una fecha y una hora concretas para el recordatorio."
+
+        if fechas:
+            recordatorio["Fecha"] = next(iter(fechas))
+        if horas:
+            recordatorio["Hora"] = next(iter(horas))
+        hora_indicada = horas or (ediciones.get("Hora") and re.search(rf"\\b{_PISTA_HORA}\\b", temporal))
+        if not fechas and hora_indicada:
+            # Cuando solo se cambia la hora, conservar la fecha confirmada o capturada.
+            recordatorio["Fecha"] = anterior.get("Fecha") or dia_peticion.isoformat()
+        return None
 
     def _volver_a_captura(self, mensaje):
         parametros = self.chatGPTResponse["ModelParms"]

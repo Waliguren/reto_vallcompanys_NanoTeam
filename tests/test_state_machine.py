@@ -33,7 +33,10 @@ def test_huella_rechaza_datos_no_serializables():
         fingerprint({"kilos": {5000}})
 
 
-@pytest.mark.parametrize("text", ["sí", " ¡SÍ! ", "confirmo.", "Sí,\tconfirmo", "Adelante", "CONFIRMAR"])
+@pytest.mark.parametrize("text", [
+    "sí", " ¡SÍ! ", "confirmo.", "Sí,\tconfirmo", "Adelante", "CONFIRMAR",
+    "Sí, por favor", "Sí, adelante", "Sí, hazlo", "Sí, confírmalo",
+])
 def test_alias_de_confirmacion(text):
     assert is_confirmation(text)
 
@@ -41,12 +44,16 @@ def test_alias_de_confirmacion(text):
 @pytest.mark.parametrize("text", [
     "", "no", "no confirmo", "sí, pero cambia el silo", "sí, 5000 kg",
     "sí, a las 10:00", "¿sí?", "si puedes", "confirma",
+    "sí, adelante, pero cambia la hora", "sí, hazlo si cabe", "por favor, no confirmo",
 ])
 def test_rechaza_confirmaciones_ambiguas_o_con_datos(text):
     assert not is_confirmation(text)
 
 
-@pytest.mark.parametrize("text", [" ¡SALIR! ", "Cancelar la conversación.", "cerrar\tconversación"])
+@pytest.mark.parametrize("text", [
+    " ¡SALIR! ", "Cancelar la conversación.", "cerrar\tconversación",
+    "Vuelve al menú principal, por favor.", "Por favor, sal de este agente",
+])
 def test_ordenes_de_salida(text):
     assert is_exit_request(text)
 

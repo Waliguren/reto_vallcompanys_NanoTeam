@@ -149,6 +149,19 @@ for _decena, _texto in enumerate(('treinta', 'cuarenta', 'cincuenta', 'sesenta',
     for _unidad, _nombre in enumerate(_UNIDADES[1:], 1):
         _NUMEROS[f'{_texto} y {_nombre}'] = str(10 * _decena + _unidad)
 
+_DIGITOS = {texto: str(n) for n, texto in enumerate(_UNIDADES)}
+_DIGITOS.update({'un': '1', 'una': '1'})
+_ORDINALES = {
+    'primer': '1', 'primero': '1', 'segundo': '2', 'tercer': '3', 'tercero': '3',
+    'cuarto': '4', 'quinto': '5', 'sexto': '6', 'septimo': '7', 'octavo': '8',
+    'noveno': '9', 'decimo': '10',
+}
+_LETRAS = {
+    'be': 'b', 'ce': 'c', 'de': 'd', 'efe': 'f', 'ge': 'g', 'hache': 'h', 'jota': 'j',
+    'ka': 'k', 'ele': 'l', 'eme': 'm', 'ene': 'n', 'pe': 'p', 'cu': 'q', 'erre': 'r',
+    'ese': 's', 'te': 't', 'uve': 'v', 'equis': 'x', 'zeta': 'z',
+}
+
 
 def _numero(texto):
     if re.fullmatch(r'[0-9]+', texto):
@@ -156,16 +169,51 @@ def _numero(texto):
     return _NUMEROS.get(texto)
 
 
+def _digitos_hablados(texto):
+    palabras = texto.split()
+    if not palabras:
+        return None
+    partes = [_DIGITOS.get(palabra, palabra) for palabra in palabras]
+    if all(re.fullmatch(r'[0-9]', parte) for parte in partes):
+        return ''.join(partes)
+    return None
+
+
+def _referencia_busqueda(valor, tipo):
+    consulta = _texto_busqueda(valor)
+    consulta = re.sub(rf'^(?:(?:a|al|de|del|el|en|la|para) )*{tipo} ', '', consulta)
+    consulta = re.sub(r'^(?:(?:con )?(?:el )?codigo|numero|n o|n) ', '', consulta)
+    if tipo == 'silo':
+        consulta = re.sub(r'^(?:a|al|el|en el) ', '', consulta)
+        if consulta.endswith(' silo') and consulta[:-5] in _ORDINALES:
+            consulta = consulta[:-5]
+    return consulta
+
+
+def _referencia_pienso(consulta, permitir_serie):
+    """Descompone un código leído en voz alta o un nombre seguido de número."""
+    palabras = consulta.split()
+    for corte in range(1, len(palabras)):
+        sufijo = ' '.join(palabras[corte:])
+        digitos = _digitos_hablados(sufijo) if permitir_serie else None
+        numero = _numero(sufijo)
+        if digitos is not None:
+            numero = _numero(digitos)
+        if numero is not None:
+            prefijo = palabras[:corte]
+            letras = ''.join(_LETRAS.get(palabra, palabra) for palabra in prefijo)
+            return letras, set(prefijo), numero
+    return None
+
+
 def es_eco_lote(valor, mostrado):
     """Reconoce el mismo lote automático, no una edición distinta ni vacía."""
     if not isinstance(valor, str) or not isinstance(mostrado, str) or not valor.strip():
         return False
-    consulta, codigo = _texto_busqueda(valor), _texto_busqueda(mostrado)
-    if consulta.startswith('lote '):
-        consulta = consulta[5:]
+    consulta, codigo = _referencia_busqueda(valor, 'lote'), _texto_busqueda(mostrado)
     if consulta.replace(' ', '') == codigo.replace(' ', ''):
         return True
-    numero = _numero(consulta)
+    numero = _numero(_digitos_hablados(consulta) or consulta)
     return numero is not None and numero == _numero(codigo)
 
 
@@ -191,10 +239,16 @@ def _resolver(valor, opciones, tipo):
     if exactos:
         _pedir_opcion(tipo, exactos)
 
-    consulta = _texto_busqueda(valor)
-    if consulta.startswith(tipo + ' '):
-        consulta = consulta[len(tipo) + 1:]
-    numero = _numero(consulta)
+    consulta = _referencia_busqueda(valor, tipo)
+    digitos = _digitos_hablados(consulta) if re.fullmatch(r'[\w\s]+', valor) else None
+    # Los ceros dictados pueden distinguir dos códigos numéricos oficiales.
+    if digitos is not None and digitos.startswith('0') and len(digitos) > 1:
+        literales = [(codigo, nombre) for codigo, nombre in opciones if codigo == digitos]
+        if len(literales) == 1:
+            return literales[0][0]
+    numero = _numero(digitos or consulta)
+    if tipo == 'silo' and numero is None:
+        numero = _ORDINALES.get(consulta)
     coincidencias = []
     if numero is not None:
         coincidencias = [(codigo, nombre) for codigo, nombre in opciones
@@ -205,21 +259,31 @@ def _resolver(valor, opciones, tipo):
         if consulta and (consulta.replace(" ", "") == cod.replace(" ", "") or consulta in {cod, nom, f'{cod} {nom}'.strip()}):
             if (codigo, nombre) not in coincidencias:
                 coincidencias.append((codigo, nombre))
-    if not coincidencias and tipo == 'pienso':
-        parte = re.fullmatch(r'(.+?) ([0-9]+)', consulta)
-        if parte:
-            palabras = set(parte[1].split())
-            coincidencias = [(codigo, nombre) for codigo, nombre in opciones
-                             if _sufijo_codigo(codigo, tipo) == _numero(parte[2])
-                             and palabras <= set(_texto_busqueda(nombre).split())]
+    referencia = _referencia_pienso(consulta, bool(re.fullmatch(r'[-\w\s]+', valor))) if tipo == 'pienso' else None
+    if referencia is not None:
+        letras, palabras, sufijo_dicho = referencia
+        for codigo, nombre in opciones:
+            base = re.sub(r'[0-9]+$', '', _texto_busqueda(codigo)).replace(' ', '')
+            sufijo = _sufijo_codigo(codigo, tipo)
+            descripcion = set(_texto_busqueda(nombre).split())
+            if (codigo, nombre) not in coincidencias and sufijo == sufijo_dicho and (
+                    base == letras or palabras <= descripcion):
+                coincidencias.append((codigo, nombre))
     if len(coincidencias) == 1:
         return coincidencias[0][0]
     if coincidencias:
         _pedir_opcion(tipo, coincidencias)
 
     # Un identificador numérico que no coincide no se aproxima a otro código.
-    if numero is not None or any(c.isdigit() for c in consulta) or tipo == 'lote':
+    if numero is not None or referencia is not None or any(c.isdigit() for c in consulta) or tipo == 'lote':
         _pedir_opcion(tipo, opciones if tipo == 'lote' else [])
+    if tipo in {'granja', 'pienso'} and len(consulta) >= 5:
+        fragmentos = [(codigo, nombre) for codigo, nombre in opciones
+                      if f' {consulta} ' in f' {_texto_busqueda(nombre)} ']
+        if len(fragmentos) == 1:
+            return fragmentos[0][0]
+        if fragmentos:
+            _pedir_opcion(tipo, fragmentos)
     puntuadas = sorted(
         ((SequenceMatcher(None, consulta, _texto_busqueda(nombre), autojunk=False).ratio(), codigo, nombre)
          for codigo, nombre in opciones if nombre),
@@ -233,15 +297,74 @@ def _resolver(valor, opciones, tipo):
     _pedir_opcion(tipo, [(codigo, nombre) for nota, codigo, nombre in puntuadas if nota >= 0.60])
 
 
+_CENTENAS = {
+    'cien': 100, 'ciento': 100, 'doscientos': 200, 'trescientos': 300,
+    'cuatrocientos': 400, 'quinientos': 500, 'seiscientos': 600,
+    'setecientos': 700, 'ochocientos': 800, 'novecientos': 900,
+}
+
+
+def _menos_de_mil(texto):
+    cientos, _, resto = texto.partition(' ')
+    if cientos not in _CENTENAS:
+        return int(_NUMEROS[texto]) if texto in _NUMEROS else None
+    resto = _NUMEROS.get(resto, '0' if not resto else None)
+    if resto is not None:
+        return _CENTENAS[cientos] + int(resto)
+    return None
+
+
+def _cardinal(texto):
+    prefijo, marca, sufijo = f' {texto} '.partition(' mil ')
+    if not marca:
+        return _menos_de_mil(texto)
+    miles = _menos_de_mil(prefijo.strip()) if prefijo.strip() else 1
+    resto = _menos_de_mil(sufijo.strip()) if sufijo.strip() else 0
+    if miles is not None and miles > 0 and resto is not None:
+        return 1000 * miles + resto
+    return None
+
+
+def _cantidad_en_palabras(texto):
+    if not re.fullmatch(r'[^\W\d_]+(?:\s+[^\W\d_]+)*', texto):
+        return None
+    partes = re.split(r' (?:coma|punto) ', _texto_busqueda(texto))
+    if len(partes) > 2:
+        return None
+    entero = _cardinal(partes[0])
+    if entero is None:
+        return None
+    if len(partes) == 1:
+        return str(entero)
+    decimales = _digitos_hablados(partes[1])
+    if decimales is None:
+        decimales = _NUMEROS.get(partes[1])
+    return f'{entero}.{decimales}' if decimales is not None else None
+
+
 def _cantidad(valor):
     aviso = 'Indica kilos positivos y finitos en cada reparto.'
     if type(valor) not in (str, int, float):
         raise PedidoInvalido(aviso)
-    texto = str(valor).strip().replace(',', '.')
+    texto = str(valor).strip()
+    peso = re.search(r'(?:\s+|(?<=[0-9]))(kilogramos?|kilos?|kg|toneladas?|t)$', texto, re.IGNORECASE)
+    unidad = peso[1].lower() if peso else None
+    if peso:
+        texto = texto[:peso.start()].strip()
+    toneladas = unidad in {'t', 'tonelada', 'toneladas'}
+    if re.fullmatch(r'[0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]+)?', texto) and (
+            ',' in texto or (unidad is not None and not toneladas)):
+        texto = texto.replace('.', '')
+    if re.fullmatch(r'[0-9]{1,3}(?:[ \u00a0\u202f][0-9]{3})+(?:[,.][0-9]+)?', texto):
+        texto = re.sub(r'\s', '', texto)
+    texto = _cantidad_en_palabras(texto) or texto.replace(',', '.')
     if not re.fullmatch(r'[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?', texto):
         raise PedidoInvalido(aviso)
     try:
         cantidad = Decimal(texto)
+        if toneladas:
+            cantidad = Decimal((cantidad.as_tuple().sign, cantidad.as_tuple().digits,
+                                cantidad.as_tuple().exponent + 3))
     except InvalidOperation:
         raise PedidoInvalido(aviso) from None
     if not cantidad.is_finite() or cantidad <= 0:

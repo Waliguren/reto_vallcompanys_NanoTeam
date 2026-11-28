@@ -1,5 +1,6 @@
 """Integración HTTP de la plantilla, con configuración y Brain simulados."""
 from copy import deepcopy
+from datetime import datetime
 import importlib
 import sys
 import types
@@ -43,6 +44,21 @@ def test_peticion_sin_texto_no_llama_llm(backend, monkeypatch):
     monkeypatch.setattr(module, 'call_llm_json', llm)
     assert client.post('/agent', json={'selected_agent': 'PedidoPienso'}).status_code == 200
     llm.assert_not_called()
+
+
+def test_llm_recibe_fecha_y_hora_local_de_madrid(backend, monkeypatch):
+    module, client = backend
+    clock = Mock()
+    clock.now.return_value = datetime(2027, 1, 6, 0, 5, tzinfo=module.MADRID)
+    monkeypatch.setattr(module, 'datetime', clock)
+    llm = Mock(return_value={'ModelName': 'Recordatorios', 'ModelParms': {}})
+    monkeypatch.setattr(module, 'call_llm_json', llm)
+
+    result = client.post('/agent', json={'selected_agent': 'Recordatorios', 'user_text': 'Quiero una alarma'})
+
+    assert result.status_code == 200
+    clock.now.assert_called_once_with(module.MADRID)
+    assert llm.call_args.kwargs['prompt_text'].startswith('Fecha y hora actual en Europe/Madrid: 2027-01-06 00:05:00')
 
 
 def test_agente_desconocido_cierra_sin_efectos(backend):
@@ -112,11 +128,13 @@ def test_alarma_sin_texto_por_http(backend, monkeypatch):
 @pytest.mark.parametrize('name', ['PedidoPienso', 'Recordatorios'])
 def test_salida_por_http_no_necesita_datos_completos(backend, monkeypatch, name):
     module, client = backend
-    monkeypatch.setattr(module, 'call_llm_json', lambda **_: {'ModelName': name, 'ModelParms': {}})
+    llm = Mock(side_effect=AssertionError('Salir no necesita llamar al LLM'))
+    monkeypatch.setattr(module, 'call_llm_json', llm)
     result = client.post('/agent', json={'selected_agent': name, 'user_text': 'salir'})
     assert result.status_code == 200
     assert result.json['delete_conversation'] is True
     module.requests.post.assert_not_called()
+    llm.assert_not_called()
 
 
 @pytest.mark.parametrize('payload', [[], ['texto'], 42, 'texto', {'user_text': {}}, {'user_text': 'hola', 'selected_agent': []}])
