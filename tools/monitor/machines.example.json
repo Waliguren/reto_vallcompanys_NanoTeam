@@ -1,0 +1,1 @@
+{"machines":[{"name":"Mac","role":"Coordinador","local":true},{"name":"Windows A","role":"Implementador","host":"USUARIO@IP","key":"~/.ssh/nanoteam_ed25519"},{"name":"Windows B","role":"Revisor","host":null}]}

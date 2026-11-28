@@ -18,3 +18,7 @@ compile_stderr_bg.txt
 *.old
 Thumbs.db
 .DS_Store
+
+.nanoteam-task.json
+
+tools/monitor/machines.local.json
