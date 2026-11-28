@@ -145,3 +145,69 @@ def test_payload_http_invalido_se_rechaza_sin_llm(backend, monkeypatch, payload)
     result = client.post('/agent', json=payload)
     assert result.status_code == 400
     llm.assert_not_called()
+
+
+def test_parte_por_voz_confirma_una_vez_y_se_resuelve_en_el_panel(backend, monkeypatch, tmp_path):
+    module, client = backend
+    monkeypatch.setenv("NANOTEAM_INCIDENCIAS_DB", str(tmp_path / "partes.sqlite3"))
+    llm = Mock(side_effect=AssertionError("El parte guiado no llama al LLM"))
+    monkeypatch.setattr(module, "call_llm_json", llm)
+
+    def turn(text, previous=None):
+        response = client.post("/agent", json={
+            "selected_agent": "Recordatorios", "user_text": text, "previous_state": previous,
+        })
+        assert response.status_code == 200
+        return response.json
+
+    start = turn("Recordatorios, anota una incidencia.")
+    place = turn("Granja 9, nave 2", start["agent_state"])
+    summary = turn("El bebedero pierde agua", place["agent_state"])
+    assert "Granja 9, nave 2" in summary["voice_reply"]
+    assert client.get("/incidencias/datos").json["incidents"] == []
+    closed = turn("salir", summary["agent_state"])
+    assert closed["delete_conversation"] is True
+    assert client.get("/incidencias/datos").json["incidents"] == []
+
+    start = turn("anota una incidencia")
+    place = turn("Granja 9, nave 2", start["agent_state"])
+    summary = turn("El bebedero pierde agua", place["agent_state"])
+    corrected = turn("corregir", summary["agent_state"])
+    assert "dónde" in corrected["reply"].lower()
+    assert client.get("/incidencias/datos").json["incidents"] == []
+
+    place = turn("Granja 9, nave 3", corrected["agent_state"])
+    summary = turn("El bebedero pierde agua", place["agent_state"])
+    ambiguous = turn("sí, pero espera", summary["agent_state"])
+    assert ambiguous["delete_conversation"] is False
+    assert client.get("/incidencias/datos").json["incidents"] == []
+    result = turn("confirmo", ambiguous["agent_state"])
+    assert result["delete_conversation"] is True
+    assert turn("confirmo", ambiguous["agent_state"]) == result
+
+    page = client.get("/incidencias")
+    assert page.status_code == 200
+    assert b"Registro de partes" in page.data
+    parts = client.get("/incidencias/datos").json["incidents"]
+    assert len(parts) == 1
+    assert parts[0]["location"] == "Granja 9, nave 3"
+    assert parts[0]["resolved_at"] is None
+    url = f"/incidencias/{parts[0]['id']}/resolver"
+    assert client.post(url, json={}).status_code == 200
+    resolved = client.get("/incidencias/datos").json["incidents"][0]
+    assert resolved["resolved_at"]
+    assert client.post(url, json={}).status_code == 200
+    assert client.get("/incidencias/datos").json["incidents"][0] == resolved
+    llm.assert_not_called()
+
+
+@pytest.mark.parametrize("options", [
+    {"base_url": "https://public.example"},
+    {"headers": {"X-Forwarded-For": "203.0.113.10"}},
+    {"environ_overrides": {"REMOTE_ADDR": "203.0.113.10"}},
+])
+def test_panel_no_se_sirve_desde_el_tunel(backend, options):
+    _, client = backend
+    assert client.get("/incidencias", **options).status_code == 404
+    assert client.get("/incidencias/datos", **options).status_code == 404
+    assert client.post("/incidencias/1/resolver", json={}, **options).status_code == 404

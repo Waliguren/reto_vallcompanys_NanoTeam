@@ -22,6 +22,7 @@ from PedidoPienso.history import PedidoHistory
 from PedidoPienso.state_machine import is_exit_request
 from Recordatorios.ReminderAgent import ReminderAgent
 from Recordatorios.ReminderPrompt import ReminderPrompt
+from Recordatorios.incidents import IncidentStore, handle_incident, incidents_panel
 from call_LLM import call_llm_json
 from config import (
     AUTO_REGISTER_ON_STARTUP,
@@ -38,6 +39,7 @@ MADRID = ZoneInfo("Europe/Madrid")
 
 
 app = Flask(__name__)
+app.register_blueprint(incidents_panel)
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(message)s",
@@ -230,12 +232,23 @@ def handle_pedido_pienso(payload):
 
 
 def handle_recordatorios(payload):
+    incident_result = handle_incident(payload, app.config["INCIDENT_STORE"]())
+    if incident_result is not None:
+        return incident_result
     agent = ReminderAgent(
         payload=payload,
         brain_api=build_recordatorios_brain_api(),
         logger=logger,
     )
     return run_llm_agent(agent, ReminderPrompt)
+
+
+def incident_store():
+    path = os.environ.get("NANOTEAM_INCIDENCIAS_DB") or Path(__file__).parent / ".nanoteam" / "incidencias.sqlite3"
+    return IncidentStore(path)
+
+
+app.config["INCIDENT_STORE"] = incident_store
 
 
 def handle_generic_agent(selected_agent):

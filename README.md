@@ -37,3 +37,25 @@ la API del reto no ofrece una consulta de pedidos anteriores.
 La base local está en `.nanoteam/pedidos.sqlite3`. Para conservar el historial
 al mover el backend, guarda una copia con el servidor detenido y configura
 `NANOTEAM_PEDIDOS_DB` con la ruta local deseada. Esa base queda fuera del fork.
+
+## Partes de incidencias desde el reloj
+
+1. Arranca el backend y el túnel como en la guía oficial. En el mismo ordenador,
+   abre `http://127.0.0.1:5000/incidencias`. Si usas otro `LOCAL_PORT`, cambia
+   el puerto en la dirección.
+2. Con una conversación nueva, di «Recordatorios, anota una incidencia».
+   Si Brain no abre el flujo con esa frase, di «salir» si hay otra conversación
+   activa. Después, di «quiero crear un recordatorio» para entrar en el agente
+   y, antes de indicar fecha u hora, di «anota una incidencia».
+3. Cuando el reloj pregunte dónde, di «granja 9, nave 2». Cuando pregunte qué
+   ha pasado, di «el bebedero pierde agua».
+4. Comprueba el resumen y di «confirmo». El reloj dará el número de parte y el
+   panel mostrará el alta al actualizarse. Puedes decir «corregir» para volver a
+   dictar los datos o «salir» para descartar el borrador.
+5. En el panel, abre **Ver parte** y pulsa **Marcar como resuelta**. La tabla,
+   los totales y el gráfico de estados reflejan el cambio.
+
+El panel se actualiza cada diez segundos mientras está visible. Incluye el
+histórico de estados, las altas por día y un registro con búsqueda y filtro por
+estado. La base se crea en `.nanoteam/incidencias.sqlite3` y persiste entre
+reinicios. Puedes usar otra ruta con `NANOTEAM_INCIDENCIAS_DB`.
