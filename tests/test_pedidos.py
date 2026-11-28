@@ -417,6 +417,29 @@ def test_engorde_etapa_actual_y_pienso_de_referencia(engorde):
     rechazo(engorde, pedido(Lineas=[linea('CC-31', 5000)]), 'mínimo de la etapa 1')
 
 
+def test_quitar_pienso_anterior_corrige_el_borrador_sin_decision_del_modelo(engorde):
+    engorde['get_farm_program'].return_value['program']['rows'][1]['Real'] = 1000
+    datos = pedido(Lineas=[linea('CC21', 5000), linea('CC-31', 5000)])
+    anterior = rechazo(engorde, datos, 'el borrador aún incluye CC-21')
+    assert 'granja 0009' in anterior['reply']
+    assert 'cámbialo por CC-31' in anterior['reply']
+
+    resultado = turno(engorde, 'Quita CC-21, por favor.', anterior['agent_state'], propuesta(datos))
+    assert parms(resultado)['Estado'] == 'PP_CONFIRM'
+    assert parms(resultado)['Pedido'][0]['Lineas'] == [linea('CC-31', 5000)]
+    engorde['create_pedido'].assert_not_called()
+
+
+def test_empezar_de_cero_descarta_todo_el_borrador_y_su_confirmacion(brain):
+    anterior = resumen(brain)
+    resultado = turno(brain, 'Empecemos de cero.', anterior['agent_state'], propuesta(pedido()))
+    assert parms(resultado)['Pedido'] == []
+    assert parms(resultado)['Estado'] == 'PP_CAPTURE'
+    assert 'para qué granja' in resultado['reply'].lower()
+    assert '_confirmation_fingerprint' not in parms(resultado)
+    brain['create_pedido'].assert_not_called()
+
+
 def test_engorde_permite_pasar_si_el_consumo_real_ya_alcanza_minimo(engorde):
     filas = engorde['get_farm_program'].return_value['program']['rows']
     filas[0]['Real'] = 18750

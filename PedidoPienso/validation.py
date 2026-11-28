@@ -518,7 +518,7 @@ def _programa_engorde(filas, granja, catalogo):
     return etapas
 
 
-def _validar_engorde(lineas, etapas, catalogo):
+def _validar_engorde(lineas, etapas, catalogo, granja):
     actual = max((etapa for etapa, fila in etapas.items() if fila[2] > 0), default=1)
     if actual not in etapas:
         raise DatosBrainInvalidos()
@@ -534,7 +534,11 @@ def _validar_engorde(lineas, etapas, catalogo):
         if not principal:
             raise PedidoInvalido('Los piensos secundarios de ENGORDE no están disponibles.')
         if etapa < actual:
-            raise PedidoInvalido(f'La granja ya está en la etapa {actual}. Indica un pienso de una etapa permitida.')
+            permitido = etapas[actual][0]
+            raise PedidoInvalido(
+                f'La granja {granja} ya está en la etapa {actual}. El borrador aún incluye {pienso}, de etapa {etapa}. '
+                f'Di «quita {pienso}» o cámbialo por {permitido}.'
+            )
         if etapa == ultima and medicado:
             raise PedidoInvalido(f'La última etapa no admite el pienso medicado {pienso}.')
         por_etapa[etapa] += Fraction(str(linea['kilos']))
@@ -682,7 +686,11 @@ class ValidadorPedido:
             lineas.append({'Pienso': pienso, 'LineasPienso': normalizados})
         for silo, total in por_silo.items():
             if total > silos[silo]:
-                raise PedidoInvalido(f'El total del silo {silo} supera su capacidad de {silos[silo]} kg. Corrige el reparto.')
+                kilos = format(Decimal(total.numerator) / Decimal(total.denominator), 'f')
+                raise PedidoInvalido(
+                    f'El borrador suma {kilos} kg en el silo {silo}. Su capacidad es de {silos[silo]} kg. '
+                    'Reduce los kilos o cambia el silo.'
+                )
 
         normalizado = {
             'Granja': granja, 'FechaPedido': fecha, 'LoteGranja': lote,
@@ -699,7 +707,7 @@ class ValidadorPedido:
             contexto_programa = sorted(programa)
         else:
             programa = _programa_engorde(filas, granja, piensos)
-            _validar_engorde(planas, programa, piensos)
+            _validar_engorde(planas, programa, piensos, granja)
             contexto_programa = sorted(programa.items())
         contexto = {
             'Circuito': circuito, 'LotesActivos': activos,

@@ -44,12 +44,20 @@ Ejemplo de un turno que aporta granja, pienso y dos repartos:
   mismo pienso. «Cinco mil entre el uno y el dos» no fija los kilos de cada
   reparto salvo que el usuario indique cómo dividirlos. Espera ese dato.
   No dividas el pedido automáticamente.
+- Si corrige un pienso, kilos o silo, edita la línea existente. «Mejor CC-31»,
+  «ponle 6000» o «cámbialo al silo dos» con una única línea o reparto modifican
+  ese dato. No añadas otra línea salvo que pida añadirla o dé varios repartos.
+  «Solo CC-31» deja únicamente ese pienso; «quita CC-21» elimina sus líneas.
+  Si repite el mismo dato tras un rechazo, no dupliques el reparto. Si no sabes
+  qué línea está corrigiendo, deja ese dato pendiente para pedir aclaración.
 - Los campos de texto son Granja, FechaPedido, LoteGranja, Observaciones,
   Pienso y Silo. Conserva ceros iniciales y los nombres o referencias que dé
   el usuario. No inventes códigos, lotes, silos, kilos, fechas ni observaciones.
   Conserva los códigos dictados, como «cero cero cero nueve» o «ce ce
   veintiuno», para que el servidor los contraste con el catálogo. Expresa
-  Kilos como número o cadena decimal sin separadores de miles. Convierte
+  Kilos como número o cadena decimal sin separadores de miles. En «6.000 kilos»
+  el punto separa miles: devuelve 6000. «Unos 6.000 kilos» también propone 6000
+  para el resumen. Convierte
   unidades claras («cinco toneladas y media» = 5500 kg). Si el usuario duda
   entre cantidades, no inventes una cantidad ni elijas una opción al azar.
   Si duda sobre una corrección concreta, retira el dato dudoso con una cadena

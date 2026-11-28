@@ -31,6 +31,31 @@ _CONSULTA = re.compile(
     re.IGNORECASE,
 )
 
+_REINICIO = re.compile(
+    r"(?:por favor[, ]+)?(?:empecemos de (?:cero|nuevo)|empieza de (?:cero|nuevo)|"
+    r"borra (?:el )?borrador|reinicia (?:el )?pedido)(?:[, ]+por favor)?[.!]*",
+    re.IGNORECASE,
+)
+_QUITAR_PIENSO = re.compile(
+    r"(?:por favor[, ]+)?(?:quita|borra|elimina|retira) (?:el pienso )?"
+    r"([a-z]{1,5}[- ]?[0-9]{1,5})(?: del (?:pedido|borrador))?(?:[, ]+por favor)?[.!]*",
+    re.IGNORECASE,
+)
+
+
+def _sin_pienso(borrador, texto):
+    orden = _QUITAR_PIENSO.fullmatch(texto)
+    if not orden or borrador is None:
+        return None
+    codigo = re.sub(r"[- ]", "", orden[1]).casefold()
+    lineas = borrador.get("Lineas", [])
+    restantes = [linea for linea in lineas
+                 if re.sub(r"[- ]", "", linea.get("Pienso", "")).casefold() != codigo]
+    if len(restantes) == len(lineas):
+        return None
+    return borrador | {"Lineas": restantes}
+
+
 
 class PedidoPiensoAgent:
     AGENT_NAME = 'PedidoPienso'
@@ -175,17 +200,24 @@ class PedidoPiensoAgent:
             parametros['Estado'] = next_state(estado, self.userMessageText, False, fingerprint({}), prefix='PP')
             self.set_message('Has salido de PedidoPienso.')
             return
+        if _REINICIO.fullmatch(self.userMessageText):
+            self._lote_granja_origen = None
+            self._captura(None, 'He borrado el borrador. ¿Para qué granja quieres pedir pienso?')
+            return
+        sin_pienso = _sin_pienso(anterior, self.userMessageText)
         parametros_propuesta = self._propuesta.get('ModelParms') if isinstance(self._propuesta, dict) else None
         intencion = parametros_propuesta.get('Estado') if isinstance(parametros_propuesta, dict) else None
         # El extractor solo puede impedir efectos con una consulta, nunca autorizarlos.
-        if _CONSULTA.match(self.userMessageText) or (isinstance(intencion, str) and intencion in self.INFO_STATES):
+        if sin_pienso is None and (
+            _CONSULTA.match(self.userMessageText) or (isinstance(intencion, str) and intencion in self.INFO_STATES)
+        ):
             self._guardar_borrador(anterior)
             self.handle_info_state('PP_INFO_PEDIDO')
             return
 
         borrador = anterior
         try:
-            ediciones = self._leer_propuesta()
+            ediciones = self._leer_propuesta() if sin_pienso is None else None
             if ediciones and resumen_previo and is_confirmation(self.userMessageText):
                 # Un eco del resumen no convierte un lote o fecha automáticos en una elección.
                 edicion = ediciones[0]
@@ -197,7 +229,7 @@ class PedidoPiensoAgent:
                         edicion.pop(campo)
             # Un campo repetido por el extractor no cambia la granja de origen del lote.
             # Cambiar la granja oficial invalida esa selección; se elige de nuevo después.
-            borrador = combinar_pedido(anterior, ediciones)
+            borrador = combinar_pedido(anterior, ediciones) if sin_pienso is None else sin_pienso
             pedido, datos_oficiales = self.validatePedido(borrador)
             borrador = self._borrador_revalidado
         except PedidoInvalido as error:
