@@ -277,6 +277,22 @@ def _entero(fila, campo, minimo=0):
     return valor
 
 
+def _silo(fila):
+    valor = fila.get('Silo')
+    if isinstance(valor, str) and re.fullmatch(r'0|[1-9][0-9]*', valor):
+        return valor
+    return str(_entero(fila, 'Silo'))
+
+
+def _medida_programa(fila, campo):
+    valor = fila.get(campo)
+    if type(valor) is int and valor >= 0:
+        return valor
+    if type(valor) is float and math.isfinite(valor) and valor >= 0:
+        return int(valor) if valor.is_integer() else valor
+    raise DatosBrainInvalidos()
+
+
 def _etapa(fila):
     valor = fila.get('Etapa')
     if isinstance(valor, str) and re.fullmatch(r'[0-9]+', valor):
@@ -354,7 +370,7 @@ def _programa_madres(filas, granja, catalogo, silos):
     for fila in filas:
         _pertenece(fila, granja)
         pienso = _codigo(fila, 'Pienso')
-        silo = str(_entero(fila, 'Silo'))
+        silo = _silo(fila)
         if pienso not in catalogo or catalogo[pienso][1] is not None or silo not in silos:
             raise DatosBrainInvalidos()
         permitidos.add((pienso, silo))
@@ -369,10 +385,10 @@ def _programa_engorde(filas, granja, catalogo):
         pienso = _codigo(fila, 'Pienso')
         if pienso not in catalogo or catalogo[pienso][1] != etapa:
             raise DatosBrainInvalidos()
-        prevista = _entero(fila, 'Prevista')
-        real = _entero(fila, 'Real')
-        desvio_inf = _entero(fila, 'DesvioInf')
-        desvio = _entero(fila, 'Desvio')
+        prevista = _medida_programa(fila, 'Prevista')
+        real = _medida_programa(fila, 'Real')
+        desvio_inf = _medida_programa(fila, 'DesvioInf')
+        desvio = _medida_programa(fila, 'Desvio')
         if desvio_inf > 100:
             raise DatosBrainInvalidos()
         _agregar_unico(etapas, etapa, (pienso, prevista, real, desvio_inf, desvio))
@@ -404,7 +420,8 @@ def _validar_engorde(lineas, etapas, catalogo):
     for etapa in range(actual, ultima_pedida + 1):
         if etapa not in etapas:
             raise PedidoInvalido(f'Falta la etapa intermedia {etapa} en el programa de la granja.')
-        pienso, prevista, real, desvio_inf, desvio = etapas[etapa]
+        pienso, *medidas = etapas[etapa]
+        prevista, real, desvio_inf, desvio = (Fraction(str(valor)) for valor in medidas)
         pedida = por_etapa.get(etapa, 0)
         proyectado = real + pedida
         minimo = Fraction(prevista * (100 - desvio_inf), 100)
@@ -477,7 +494,7 @@ class ValidadorPedido:
         silos = {}
         for fila in self._coleccion('get_farm_silos', 'silos', granja):
             _pertenece(fila, granja)
-            _agregar_unico(silos, str(_entero(fila, 'Silo')), _entero(fila, 'Capacidad'))
+            _agregar_unico(silos, _silo(fila), _entero(fila, 'Capacidad'))
         return silos
 
     def _catalogo(self):
@@ -487,9 +504,17 @@ class ValidadorPedido:
             if 'Etapa' not in fila:
                 raise DatosBrainInvalidos()
             etapa = None if fila['Etapa'] is None else _etapa(fila)
-            _agregar_unico(piensos, codigo, (
-                _texto(fila, 'Descripcion'), etapa, _booleano(fila, 'Principal'), _booleano(fila, 'Medicado'),
-            ))
+            descripcion = _texto(fila, 'Descripcion')
+            principal = _booleano(fila, 'Principal')
+            medicado = _booleano(fila, 'Medicado')
+            anterior = piensos.get(codigo)
+            # Brain repite fichas de algunos piensos secundarios en diferentes etapas.
+            # La fase obligatoria conserva su código para el matching y rechaza su uso.
+            if (anterior is not None and not principal and etapa is not None
+                    and anterior[1] is not None and anterior[1] != etapa
+                    and (anterior[0], anterior[2], anterior[3]) == (descripcion, False, medicado)):
+                continue
+            _agregar_unico(piensos, codigo, (descripcion, etapa, principal, medicado))
         return piensos
 
     def _programa(self, granja, circuito):

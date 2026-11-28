@@ -313,6 +313,31 @@ def test_engorde_rechaza_etapas_invalidas(engorde, fuente, valor):
     rechazo(engorde, pedido(Lineas=[linea('CC-21', 5000)]), 'datos oficiales')
 
 
+def test_engorde_acepta_formatos_del_backend_real(engorde):
+    for silo in engorde['get_farm_silos'].return_value['silos']:
+        silo['Silo'] = str(silo['Silo'])
+    for fila in engorde['get_farm_program'].return_value['program']['rows']:
+        fila['Etapa'] = str(fila['Etapa'])
+        for campo in ('Prevista', 'Real', 'DesvioInf', 'Desvio'):
+            fila[campo] = float(fila[campo])
+    catalogo = engorde['get_piensos'].return_value
+    ficha = next(fila for fila in catalogo['piensos'] if fila['Pienso'] == 'CC-32')
+    catalogo['piensos'].append(dict(ficha, Etapa=3))
+    catalogo['count'] += 1
+
+    resumen(engorde, pedido(Lineas=[linea('CC-21', 6050), linea('CC-31', 5000)]))
+    rechazo(engorde, pedido(Lineas=[linea('CC-32', 5000)]), 'secundarios')
+
+
+def test_engorde_rechaza_fichas_duplicadas_con_datos_contradictorios(engorde):
+    catalogo = engorde['get_piensos'].return_value
+    ficha = next(fila for fila in catalogo['piensos'] if fila['Pienso'] == 'CC-32')
+    catalogo['piensos'].append(dict(ficha, Etapa=3, Medicado=True))
+    catalogo['count'] += 1
+
+    rechazo(engorde, pedido(Lineas=[linea('CC-21', 5000)]), 'datos oficiales')
+
+
 def test_engorde_rechaza_debajo_del_minimo_y_salto(engorde):
     rechazo(engorde, pedido(Lineas=[linea('CC-31', 5000), linea('CC-21', '6049.99')]), 'mínimo de la etapa 1')
     rechazo(engorde, pedido(Lineas=[linea('CC-41', 5000), linea('CC-21', 6050)]), 'mínimo de la etapa 2')
