@@ -51,3 +51,15 @@ Abrir http://127.0.0.1:8765 en este Mac. El servidor es local y de solo lectura;
 Windows A y B muestran los registros del worker. El Mac muestra los avances que el coordinador registra en `.nanoteam/coordinator.log`, no una copia automática de este chat. Para los mensajes, usar el mismo formato `[fecha ISO] COORDINADOR: texto`. La máquina B permanece sin configurar hasta añadir su acceso a machines.local.json. El historial visible está acotado a las últimas 500 líneas; los registros completos de cada ejecución permanecen en `.nanoteam/runs/`.
 
 La interfaz no envía tareas ni inicia procesos: es un visor. Mantener el servidor activo para recibir nuevas salidas. No requiere paquetes externos ni servicios de hosting.
+
+### Acceso desde los ordenadores del equipo
+
+```sh
+python3 tools/monitor/chat/server.py --lan
+```
+
+El servidor escucha en la red local en el puerto 8765. En los Windows abrir `http://IP-DEL-MAC:8765`. Deben poder alcanzar el Mac por la red. El acceso remoto exige el código guardado en `.nanoteam/chat-access-code`; no compartirlo en Git. Se envía mediante formulario y la sesión usa una cookie HttpOnly y SameSite Strict de hasta ocho horas. Reiniciar el servidor invalida las sesiones. El acceso local por loopback no necesita código. Este modo utiliza HTTP en la red del equipo, sin publicar el visor en Internet. El navegador integrado puede usar origen opaco (`null`); la autenticación sigue exigiendo el código completo.
+
+Los mensajes con bloques Markdown delimitados por tres acentos graves muestran un botón Copiar código por bloque. Se copia su contenido sin los delimitadores ni la etiqueta de lenguaje. En HTTP de red usa copia compatible con contextos no seguros; si el navegador rechaza copiar, permite seleccionar el código. La interfaz continúa siendo un visor: no refleja automáticamente código enviado a este chat de Codex salvo que el coordinador lo registre en el visor.
+
+Validación: acceso real desde Windows A (API sin sesión 401, login 303, API con sesión 200), entrada al visor desde su URL de red y confirmación Copiado en un bloque bash.
