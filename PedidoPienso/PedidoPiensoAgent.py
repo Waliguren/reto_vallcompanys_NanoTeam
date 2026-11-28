@@ -1,8 +1,10 @@
 import re
+import sqlite3
 from copy import deepcopy
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from PedidoPienso.consultas import ESTADOS, filtros, responder, tipo_consulta
 from PedidoPienso.state_machine import fingerprint, is_confirmation, is_exit_request, next_state
 from PedidoPienso.validation import (
     PedidoInvalido,
@@ -60,7 +62,7 @@ def _sin_pienso(borrador, texto):
 class PedidoPiensoAgent:
     AGENT_NAME = 'PedidoPienso'
     EXIT_STATES = {'PP_EXIT'}
-    INFO_STATES = {'PP_INFO_FARMS', 'PP_INFO_SILOS', 'PP_INFO_PROGRAM', 'PP_INFO_PEDIDO'}
+    INFO_STATES = ESTADOS
     VALID_STATES = {'PP_WAITING_REQUEST', 'PP_CAPTURE', 'PP_CONFIRM', 'PP_CREATE'} | EXIT_STATES | INFO_STATES
 
     def __init__(self, payload, brain_api, logger=None):
@@ -206,13 +208,9 @@ class PedidoPiensoAgent:
             return
         sin_pienso = _sin_pienso(anterior, self.userMessageText)
         parametros_propuesta = self._propuesta.get('ModelParms') if isinstance(self._propuesta, dict) else None
-        intencion = parametros_propuesta.get('Estado') if isinstance(parametros_propuesta, dict) else None
-        # El extractor solo puede impedir efectos con una consulta, nunca autorizarlos.
-        if sin_pienso is None and (
-            _CONSULTA.match(self.userMessageText) or (isinstance(intencion, str) and intencion in self.INFO_STATES)
-        ):
-            self._guardar_borrador(anterior)
-            self.handle_info_state('PP_INFO_PEDIDO')
+        consulta = tipo_consulta(self.userMessageText, parametros_propuesta, _CONSULTA.match(self.userMessageText))
+        if sin_pienso is None and consulta:
+            self.handle_info_state(consulta, anterior, parametros_propuesta)
             return
 
         borrador = anterior
@@ -286,10 +284,20 @@ class PedidoPiensoAgent:
             f'{lineas}. {detalle} ¿Confirmas el pedido?'
         )
 
-    def handle_info_state(self, estado):
-        parametros = self.chatGPTResponse['ModelParms']
-        pedidos = parametros['Pedido']
-        self._captura(pedidos[0] if pedidos else None, 'Las consultas de pienso aún no están disponibles.')
+    def handle_info_state(self, estado, borrador, propuesta):
+        campos = filtros(self.userMessageText, propuesta)
+        validador = ValidadorPedido(self.brain_api, self._now().astimezone(_MADRID).date())
+        try:
+            respuesta = responder(estado, campos, borrador, validador, self.brain_api.get('pedido_history'))
+        except PedidoInvalido as error:
+            respuesta = str(error)
+        except (OSError, sqlite3.Error):
+            if self.logger:
+                self.logger.exception('No se pudo consultar el historial de pedidos')
+            respuesta = 'No he podido consultar el historial. Inténtalo más tarde.'
+        self._captura(borrador, respuesta)
+        if respuesta.startswith('¿Para qué granja?'):
+            self.chatGPTResponse['ModelParms']['ConsultaPendiente'] = estado
 
     def processResponse(self):
         parametros = self.chatGPTResponse['ModelParms']
@@ -357,7 +365,16 @@ class PedidoPiensoAgent:
 
         parametros['Pedido'] = [normalizado]
         parametros['PedidoId'] = pedido_id
-        self.set_message(f'Pedido {pedido_id} creado.', f'Pedido {pedido_id} creado.')
+        mensaje = f'Pedido {pedido_id} creado.'
+        registrar = self.brain_api.get('record_pedido')
+        if registrar is not None:
+            try:
+                registrar(pedido_id, normalizado['Granja'], normalizado['FechaPedido'], aplanar_lineas(normalizado))
+            except (OSError, sqlite3.Error):
+                if self.logger:
+                    self.logger.exception('No se pudo guardar en el historial el pedido %s', pedido_id)
+                mensaje += ' No se pudo guardar en el historial local.'
+        self.set_message(mensaje)
         if self.should_end_conversation_after_create(resultado):
             self.end_conversation()
         return resultado

@@ -66,8 +66,19 @@ Ejemplo de un turno que aporta granja, pienso y dos repartos:
 - Si el usuario solo confirma, deja Pedido omitido. Si corrige algo aunque
   empiece diciendo que sí, extrae la corrección. Si quiere salir o consulta
   información sin editar el pedido, deja Pedido omitido.
-- En consultas sin edición usa PP_INFO_FARMS, PP_INFO_SILOS, PP_INFO_PROGRAM
-  o PP_INFO_PEDIDO. Son señales para pedir aclaración sin crear, no permisos.
+- Separa consultas de pedidos. «Quiero 5000 kilos de CC-21» es captura.
+  «¿Qué piensos puedo enviar a Can Rovira y cuánto como máximo?» es
+  PP_INFO_PROGRAM. Usa PP_INFO_FARMS para granjas disponibles, PP_INFO_CATALOG
+  para el catálogo, PP_INFO_SILOS para capacidad por silo, PP_INFO_PROGRAM
+  para compatibilidad y máximos, PP_INFO_HISTORY para cuántos pedidos hay,
+  PP_INFO_TOP para los más demandados y PP_INFO_PREFERENCES para preferencias
+  por granja. En consultas omite Pedido y añade dentro de ModelParms
+  "Consulta": {"Granja": "Can Rovira", "Silo": "uno", "Pienso": "CM-20"}
+  con solo los filtros nombrados en el turno; omite los que no se indican.
+  Si el estado previo tiene ConsultaPendiente y el usuario responde con el
+  nombre o código solicitado, reutiliza ese estado de consulta y pon la
+  granja en Consulta. Una nueva orden explícita vuelve a PP_CAPTURE.
+  Nunca conviertas una consulta en una orden ni inventes filtros.
 - Para captura de datos usa PP_CAPTURE y Validado No. Deja vacíos Message_text y Message_voice.
   El servidor presenta resúmenes, valida y decide la acción desde el mensaje
   real. Nunca copies huellas, permisos, recibos, identificadores de pedido ni

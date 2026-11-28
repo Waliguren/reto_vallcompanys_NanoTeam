@@ -7,6 +7,8 @@ Run locally:
 """
 
 import logging
+import os
+from pathlib import Path
 from datetime import datetime
 from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
@@ -16,6 +18,7 @@ from flask import Flask, jsonify, request
 
 from PedidoPienso.PedidoPiensoAgent import PedidoPiensoAgent
 from PedidoPienso.PedidoPiensoPrompt import PedidoPiensoPrompt
+from PedidoPienso.history import PedidoHistory
 from PedidoPienso.state_machine import is_exit_request
 from Recordatorios.ReminderAgent import ReminderAgent
 from Recordatorios.ReminderPrompt import ReminderPrompt
@@ -162,6 +165,8 @@ def cancel_reminder(reminder_id):
 
 
 def build_pedido_pienso_brain_api():
+    path = os.environ.get('NANOTEAM_PEDIDOS_DB') or Path(__file__).parent / '.nanoteam' / 'pedidos.sqlite3'
+    historial = PedidoHistory(path, DEVICE_ID)
     return {
         "get_farms": get_farms,
         "get_farm": get_farm,
@@ -170,6 +175,8 @@ def build_pedido_pienso_brain_api():
         "get_farm_program": get_farm_program,
         "get_piensos": get_piensos,
         "create_pedido": create_pedido,
+        "record_pedido": historial.record,
+        "pedido_history": historial.summary,
     }
 
 

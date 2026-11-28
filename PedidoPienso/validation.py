@@ -518,10 +518,20 @@ def _programa_engorde(filas, granja, catalogo):
     return etapas
 
 
-def _validar_engorde(lineas, etapas, catalogo, granja):
+def _etapa_actual(etapas):
     actual = max((etapa for etapa, fila in etapas.items() if fila[2] > 0), default=1)
     if actual not in etapas:
         raise DatosBrainInvalidos()
+    return actual
+
+
+def _limites_etapa(fila):
+    prevista, real, inferior, superior = (Fraction(str(valor)) for valor in fila[1:])
+    return real, prevista * (100 - inferior) / 100, prevista * (100 + superior) / 100
+
+
+def _validar_engorde(lineas, etapas, catalogo, granja):
+    actual = _etapa_actual(etapas)
     ultima = max(etapas)
     por_etapa = defaultdict(Fraction)
     for linea in lineas:
@@ -547,12 +557,10 @@ def _validar_engorde(lineas, etapas, catalogo, granja):
     for etapa in range(actual, ultima_pedida + 1):
         if etapa not in etapas:
             raise PedidoInvalido(f'Falta la etapa intermedia {etapa} en el programa de la granja.')
-        pienso, *medidas = etapas[etapa]
-        prevista, real, desvio_inf, desvio = (Fraction(str(valor)) for valor in medidas)
+        pienso = etapas[etapa][0]
+        real, minimo, maximo = _limites_etapa(etapas[etapa])
         pedida = por_etapa.get(etapa, 0)
         proyectado = real + pedida
-        minimo = Fraction(prevista * (100 - desvio_inf), 100)
-        maximo = Fraction(prevista * (100 + desvio), 100)
         if pedida and proyectado > maximo:
             raise PedidoInvalido(f'El pienso {pienso} supera el máximo de la etapa {etapa}. Corrige los kilos o el pienso.')
         if etapa < ultima_pedida and proyectado < minimo:
@@ -657,6 +665,57 @@ class ValidadorPedido:
         if not filas:
             raise PedidoInvalido(f'La granja {granja} no tiene un programa de alimentación disponible.')
         return filas
+
+    def granjas_vigentes(self):
+        filas = self._coleccion('get_farms', 'farms', vigente_only=True)
+        return [(_codigo(fila, 'Granja'), _texto(fila, 'Nombre')) for fila in filas
+                if _booleano(fila, 'Vigente')]
+
+    def catalogo(self):
+        return self._catalogo()
+
+    def consultar_granja(self, referencia):
+        return self._granja(referencia)[0]
+
+    def silos(self, referencia):
+        granja = self.consultar_granja(referencia)
+        return granja, self._silos(granja)
+
+    def compatibilidad(self, referencia, silo=None, pienso=None):
+        granja, circuito = self._granja(referencia)
+        silos = self._silos(granja)
+        catalogo = self._catalogo()
+        filas = self._programa(granja, circuito)
+        if silo:
+            elegido = _resolver(silo, [(s, f'Silo {s}') for s in silos], 'silo')
+            seleccion = {elegido: silos[elegido]}
+        else:
+            seleccion = silos
+        elegido_pienso = (_resolver(pienso, [(p, f[0]) for p, f in catalogo.items()], 'pienso')
+                          if pienso else None)
+        if circuito == 'MADRES':
+            permitidos = _programa_madres(filas, granja, catalogo, silos)
+            limites = {p: _MAXIMO for p, _ in permitidos}
+        else:
+            etapas = _programa_engorde(filas, granja, catalogo)
+            limites = {}
+            actual = _etapa_actual(etapas)
+            ultima = max(etapas)
+            for etapa in range(actual, ultima + 1):
+                if etapa not in etapas:
+                    break
+                codigo = etapas[etapa][0]
+                real, minimo, maximo = _limites_etapa(etapas[etapa])
+                _, _, principal, medicado = catalogo[codigo]
+                if principal and (etapa != ultima or not medicado):
+                    limites[codigo] = max(0, (maximo - real) // 1)
+                if real < minimo:
+                    break
+            permitidos = {(p, s) for p in limites for s in silos}
+        maximos = [(s, p, min(_MAXIMO, seleccion[s], limites[p]))
+                   for p, s in sorted(permitidos, key=lambda par: (par[1], par[0]))
+                   if s in seleccion and (elegido_pienso is None or p == elegido_pienso)]
+        return granja, maximos
 
     def validar(self, pedido, granja_del_lote=None):
         pedido = leer_pedidos({'Pedido': [pedido]})[0] if pedido is not None else {}

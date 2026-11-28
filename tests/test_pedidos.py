@@ -663,9 +663,51 @@ def test_consulta_opcional_no_crea_ni_cierra(brain):
     inicial = resumen(brain)
     resultado = turno(brain, '¿Qué silos tiene la granja?', inicial['agent_state'])
     assert parms(resultado)['Estado'] == 'PP_CAPTURE'
-    assert 'consultas' in resultado['reply'].lower()
+    assert 'capacidad máxima' in resultado['reply'].lower()
     assert resultado['delete_conversation'] is False
     brain['create_pedido'].assert_not_called()
+
+
+def test_consultas_de_catalogo_y_granjas_no_hacen_pedidos(brain):
+    assert '0009' in turno(brain, '¿Qué granjas hay?')['reply']
+    assert '0040' not in turno(brain, '¿Qué granjas hay?')['reply']
+    assert 'PM-10' in turno(brain, 'Lista los piensos')['reply']
+    brain['create_pedido'].assert_not_called()
+
+
+def test_consulta_de_madres_filtra_por_silo_y_respeta_capacidad(brain):
+    llm = {'ModelName': 'PedidoPienso', 'ModelParms': {
+        'Estado': 'PP_INFO_PROGRAM', 'Consulta': {'Granja': 'Los Olivos', 'Silo': 'dos'},
+    }}
+    resultado = turno(brain, '¿Qué puedo enviar al silo dos de Los Olivos?', llm=llm)
+    assert 'PM-10: silo 2, 27000 kg' in resultado['reply']
+    assert 'PM-11' not in resultado['reply']
+    brain['create_pedido'].assert_not_called()
+
+
+def test_consulta_engorde_muestra_maximo_aplicable_a_un_pienso(engorde):
+    resultado = turno(engorde, 'Dime cuánto puedo enviar de pienso a la granja 0009 en el silo 1')
+    assert 'CC-21: silo 1, 22300 kg' in resultado['reply']
+    assert 'CC-31' not in resultado['reply']
+    engorde['create_pedido'].assert_not_called()
+
+
+def test_historial_se_registra_solo_tras_recibo_y_permite_consultar_preferencias(brain, tmp_path):
+    from PedidoPienso.history import PedidoHistory
+
+    historial = PedidoHistory(tmp_path / 'pedidos.sqlite3', 'raton3')
+    brain.update(record_pedido=historial.record, pedido_history=historial.summary)
+    inicial = resumen(brain, pedido(Lineas=[linea('PM-10', 2500), linea('PM-10', 2500, '2')]))
+    assert historial.summary()['total'] == 0
+    turno(brain, 'Sí, confirmo', inicial['agent_state'])
+    historial.record(42, '0009', '20270106', [{'pienso': 'PM-10', 'kilos': 5000}])
+
+    assert 'Pedidos registrados: 1' in turno(brain, '¿Cuántos pedidos se han enviado?')['reply']
+    assert '0009' in turno(brain, 'Preferencias de la granja 0009')['reply']
+    assert 'PM-10: 1 pedido, 5000 kg' in turno(brain, 'Top piensos')['reply']
+    assert '0009: PM-10 (1)' in turno(brain, 'Preferencias de cada granja')['reply']
+    assert PedidoHistory(tmp_path / 'pedidos.sqlite3', 'otro').summary()['total'] == 0
+    brain['create_pedido'].assert_called_once()
 
 
 def test_contrato_http_con_cliente_flask_y_dobles(brain):
