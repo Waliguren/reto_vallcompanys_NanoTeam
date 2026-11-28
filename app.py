@@ -283,7 +283,13 @@ def register():
 @app.route("/agent", methods=["POST"])
 def agent():
     try:
-        payload = request.get_json(silent=True) or {}
+        payload = request.get_json(silent=True)
+        # Rechazar formas inválidas antes de orquestar el LLM o cualquier efecto.
+        if not isinstance(payload, dict):
+            return jsonify({"reply": "La petición debe ser un objeto JSON."}), 400
+        for field in ("user_text", "selected_agent"):
+            if field in payload and not isinstance(payload[field], str):
+                return jsonify({"reply": f"El campo {field} debe ser texto."}), 400
         logger.info("Peticion recibida en /agent | payload=%s", payload)
         result = handle_agent_request(payload)
 

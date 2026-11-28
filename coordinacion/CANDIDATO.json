@@ -1,0 +1,15 @@
+{
+  "files_sha256": {
+    "PedidoPienso/state_machine.py": "1738e83ba86fcd4ec7c1ac8585a2b76a2d93baf43699d08553f12e7606898790",
+    "PedidoPienso/PedidoPiensoAgent.py": "5fd9cb074df260367ad3e26c219a49b93801ee3f5b20529061caa2db33e30d17",
+    "PedidoPienso/validation.py": "f06b92ff8f489eed32010ba7e1d8cc0de903ad76bc5bc041c43212886e8c9713",
+    "Recordatorios/ReminderAgent.py": "c368fa6026a29d2a1bda829a0db93171c1e1bb9e6dd4f7bbe8bccaf33ebeaeb0",
+    "app.py": "94667850f2670b16c0c3c2ea097e91c2d242daec984c708c2239ea8603e7eea7"
+  },
+  "tests": {
+    "Mac Python 3.15": "340 passed",
+    "Windows B Python 3.14": "340 passed"
+  },
+  "review": "ACCEPTED",
+  "physical_demo": "pending"
+}

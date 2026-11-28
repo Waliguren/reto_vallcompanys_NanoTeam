@@ -1,0 +1,85 @@
+[
+  {
+    "run": "2026-11-28T14-46-03-862Z",
+    "review": {
+      "verdict": "CHANGES REQUIRED",
+      "findings": [
+        {
+          "priority": "P1",
+          "file": "PedidoPienso/PedidoPiensoAgent.py",
+          "issue": "Durante una confirmación, el filtro de ecos solo compara literalmente el lote propuesto con el lote mostrado. Si el extractor devuelve un alias equivalente, un lote que se completó automáticamente pasa a tratarse como una elección explícita. Cuando aparece otro lote activo, el agente omite la elección obligatoria.",
+          "reproducer": "Generar un resumen con un borrador que omita LoteGranja y con «03» como único lote activo. Antes del siguiente turno, hacer que Brain devuelva «03» y «07» como activos. Enviar «Sí» con una propuesta que contenga LoteGranja=\"3\". El filtro de ecos conserva el alias, el validador lo resuelve a «03» y el agente vuelve a mostrar ese lote por el cambio de contexto. Un segundo «Sí» llama a create_pedido para «03» sin que se haya pedido al usuario escoger entre los dos lotes.",
+          "fix": "En un turno de confirmación pura, conservar el carácter automático de un lote que el usuario nunca eligió, aunque el extractor lo repita con otro formato. Si hay varios lotes activos, volver a captura y pedir una elección explícita."
+        },
+        {
+          "priority": "P1",
+          "file": "PedidoPienso/validation.py",
+          "issue": "La resolución de alias numéricos puede elegir una granja distinta de la indicada por su nombre exacto. Si encuentra un código cuyo valor numérico coincide, omite la búsqueda por nombre y pierde un candidato real.",
+          "reproducer": "Configurar get_farms con dos granjas vigentes: código «0009», nombre «Los Olivos», y código «0040», nombre «Nueve». Con un pedido válido para Los Olivos, enviar Granja=\"Nueve\". _resolver interpreta «Nueve» como 9 y devuelve «0009» sin considerar el nombre exacto de «0040». El resumen se genera para «0009» y una confirmación permite crear allí.",
+          "fix": "Mantener la prioridad de un código literal inequívoco. Para las demás entradas, considerar conjuntamente las coincidencias exactas de nombre y las de alias numérico. Si apuntan a códigos distintos, mostrar ambos candidatos y pedir el código oficial."
+        },
+        {
+          "priority": "P2",
+          "file": "PedidoPienso/validation.py",
+          "issue": "La combinación conserva una selección de lote al cambiar de granja. Como el lote se valida por código dentro de la granja nueva, un código compartido puede convertir una elección hecha para la granja original en una selección implícita para otra granja con varios lotes activos.",
+          "reproducer": "Generar un resumen para la granja «0009» en el que el usuario haya elegido el lote «03». Preparar la granja «0040» con lotes activos «03» y «07», y un programa y silo compatibles con las líneas existentes. Enviar «Cambia la granja a 0040» con una edición que solo contenga Granja=\"0040\". El agente resume el lote «03» de «0040» sin pedir que se elija un lote de esa granja. Una confirmación permite crearlo.",
+          "fix": "Vincular la selección del lote a la granja oficial para la que se hizo. Si la corrección cambia el código oficial de granja y el usuario no indica un lote nuevo, resolverlo de nuevo sin reutilizar la elección anterior. Con varios activos, pedir una elección."
+        },
+        {
+          "priority": "P2",
+          "file": "PedidoPienso/PedidoPiensoAgent.py",
+          "issue": "Si el pedido cambia entre validateResponse y processResponse, createPedido compara la fecha y el lote modificados con el mismo pedido modificado. Cuando esos campos eran automáticos, puede eliminar la corrección y volver a mostrar los valores anteriores.",
+          "reproducer": "Con el reloj de las pruebas, resumir un pedido sin FechaPedido y validar «Sí». Antes de processResponse, cambiar chatGPTResponse['ModelParms']['Pedido'][0]['FechaPedido'] de «20270106» a «20270112». No se crea el pedido en ese turno, pero el nuevo resumen muestra el 06/01/2027 porque la comparación usa el objeto ya modificado, elimina FechaPedido del borrador y el validador vuelve a calcular la fecha automática.",
+          "fix": "Conservar una copia del pedido normalizado que recibió el permiso y usarla como referencia al comparar campos automáticos. Si un campo cambia, validar el nuevo valor y mostrarlo en el resumen, o volver a captura si es inválido."
+        }
+      ],
+      "additional_tests": [
+        "Confirmar un resumen con lote automático mientras aparece un segundo lote activo. Repetir con propuestas que devuelvan «03», «3» y «tres». En todos los casos, exigir una elección y comprobar cero llamadas a create_pedido.",
+        "Cruzar el nombre oficial «Nueve» de una granja con el alias numérico de otra. Comprobar que se muestran ambas opciones y que una confirmación sin desambiguación no crea el pedido.",
+        "Cambiar de granja con un lote explícito anterior y dos lotes activos en la nueva, uno de ellos con el mismo código. Comprobar que se pide una elección y que resolver un alias distinto de la misma granja conserva la selección válida.",
+        "Cambiar una fecha automática después de validateResponse y antes de processResponse. Comprobar que el nuevo resumen conserva la fecha corregida y que no hay llamada a create_pedido antes de confirmar ese resumen."
+      ],
+      "limitations": "Revisión estática de los cinco fragmentos suministrados de PedidoPienso, incluidas las pruebas de tests/test_pedidos.py, tests/test_feed_rules_review.py y la parte aplicable de tests/test_review_cases.py, contrastadas con ESPECIFICACION.md y las reglas oficiales incluidas. SHA-256 comunicados y no recalculados: PedidoPienso/PedidoPiensoAgent.py fa666e054e16925e36c29c09bcb23a06f462ed79b2b7082944b35a9224526c6c, PedidoPienso/PedidoPiensoPrompt.py 27475f4fb139e096830b40ae9f77f45cb3f18f8f4d8c92e596f9bd58bb6f1b7f, PedidoPienso/validation.py b2bab147a0fb97b9375121dacd502147ab88a0416907526bd9fe07c02783b2aa. No usé herramientas, no ejecuté pruebas y no modifiqué archivos. El coordinador informó de 328 pruebas aprobadas en Mac y de 103 pruebas originales de PedidoPienso aprobadas. app.py y los helpers reales quedan fuera de las fuentes de este candidato, por lo que no verifiqué su comportamiento en producción."
+    }
+  },
+  {
+    "run": "2026-11-28T14-52-09-660Z",
+    "review": {
+      "verdict": "CHANGES REQUIRED",
+      "findings": [
+        {
+          "priority": "P1",
+          "file": "PedidoPienso/PedidoPiensoAgent.py",
+          "issue": "El filtro de ecos elimina cualquier edición de LoteGranja durante una confirmación explícita. También elimina una retirada del lote o un cambio a otro lote activo. En ambos casos puede crear el pedido anterior en el mismo turno, aunque la especificación exige volver a captura si el lote queda vacío o presentar un nuevo resumen si cambia.",
+          "reproducer": "Usar el escenario de los tests con «01» y «07» activos en «0009». Obtener un PP_CONFIRM para un pedido cuyo lote explícito sea «01». Enviar «Sí» con una propuesta que contenga Pedido=[{\"LoteGranja\":\"\"}]. El filtro elimina la edición, el borrador conserva «01» y, si los datos oficiales siguen iguales, processResponse llama a create_pedido con ese lote. Repetir con LoteGranja=\"07\": también se crea para «01» en vez de resumir el cambio.",
+          "fix": "Distinguir los ecos de las ediciones reales. Preservar una retirada explícita y llevarla a captura. Si se propone un lote distinto, impedir la creación en ese turno y validarlo antes de presentar otro resumen. Mantener la protección de P-C2 para que un alias del lote automático mostrado no cuente como elección cuando aparecen varios activos."
+        }
+      ],
+      "limitations": "Revisión estática de los cuatro fragmentos de P-C2, incluidas las pruebas de regresión suministradas, frente a ESPECIFICACION.md y las reglas oficiales de PedidoPienso. SHA-256 comunicados y no recalculados: PedidoPienso/PedidoPiensoAgent.py ea2061e55958a40a23461a638ca8a169695af7a7330b2779a7aab98f48dca2cc y PedidoPienso/validation.py 2beebefbebfa25c7019539c47b7619a2b5cccc8d240c6a83b0124516098b30e6. No usé herramientas, no ejecuté pruebas ni modifiqué archivos. El coordinador informó de 335 pruebas aprobadas en Mac."
+    }
+  },
+  {
+    "run": "2026-11-28T14-59-34-999Z",
+    "review": {
+      "verdict": "CHANGES REQUIRED",
+      "findings": [
+        {
+          "priority": "P1",
+          "file": "PedidoPienso/PedidoPiensoAgent.py",
+          "issue": "Al cambiar de granja, basta con que la propuesta repita el lote anterior para que el controlador borre su origen. El validador interpreta ese eco como una elección para la granja nueva, aunque el usuario solo haya cambiado la granja. La corrección de P-C3 cubre el eco de un lote automático durante una confirmación pura, pero este caso ocurre en un turno de edición.",
+          "reproducer": "Usar el escenario de dos granjas suministrado, con «01» y «07» activos en ambas. Obtener un resumen para «0009» con el lote «01» elegido por el usuario. Enviar «Cambia la granja a 0040» con una propuesta Pedido=[{\"Granja\":\"0040\",\"LoteGranja\":\"01\"}], donde el extractor repite el lote previo. El controlador borra _lote_granja_origen y resume el pedido de «0040» para «01» sin pedir una elección entre los dos lotes. Un «Sí» posterior con Pedido omitido llama a create_pedido para «0040» y «01».",
+          "fix": "Conservar el origen del lote hasta resolver la granja oficial y distinguir una nueva elección del usuario de un eco del borrador. Si cambia la granja y el usuario no elige un lote para ella, descartar la selección heredada y pedir que elija cuando haya varios activos. Añadir el caso con LoteGranja repetido a la regresión que ya cubre el cambio de granja con el campo omitido."
+        }
+      ],
+      "limitations": "Revisión estática de PedidoPienso P-C3 a partir del controlador completo y del helper es_eco_lote suministrados, tomando el resto de validation.py de P-C2 según lo indicado. SHA-256 comunicado y no recalculado: 532e2200cc9ace6669153f7302b0fc340ce11903aa1e18ea53b128535580da98. No usé herramientas ni ejecuté pruebas. El coordinador informó de 339 pruebas aprobadas en Mac."
+    }
+  },
+  {
+    "run": "2026-11-28T15-02-10-021Z",
+    "review": {
+      "verdict": "ACCEPTED",
+      "findings": [],
+      "limitations": "Revisión estática de PedidoPienso P-C4 frente a la especificación y las reglas oficiales suministradas. El caso pendiente queda resuelto: al cambiar el código oficial de granja, el lote anterior pierde vigencia aunque el extractor lo repita. Si la nueva granja tiene varios lotes activos, el agente permanece en captura y pide una elección antes de presentar un nuevo resumen. SHA-256 comunicado y no recalculado: 5fd9cb074df260367ad3e26c219a49b93801ee3f5b20529061caa2db33e30d17. No usé herramientas ni ejecuté pruebas. El coordinador informó de 340 pruebas aprobadas en Mac, incluida la regresión del cambio de granja con un lote repetido. El flujo físico con Brain y el reloj queda pendiente de verificación."
+    }
+  }
+]

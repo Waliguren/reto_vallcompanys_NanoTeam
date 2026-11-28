@@ -1,21 +1,19 @@
-# Cola vigente — mantener Brain
+# Tareas vigentes — fase obligatoria completa
 
-Estados: LISTA para investigación/diseño; BORRADOR para implementación dependiente de contrato. No se ha iniciado ninguna tarea nueva. Los casos de negocio anteriores se conservan en TAREAS_ANTERIORES.md como referencia, no como asignación vigente.
+Contrato técnico: ESPECIFICACION.md. Decisiones: DECISIONES.md. Todas las tareas preservan config.py, reglas oficiales, firmware e infraestructura Brain; sin llamadas reales de creación/registro.
 
-## A01 — LISTA — Integración Brain y contrato de estados
-Responsable: Windows A. Entregar coordinacion/INTEGRACION_BRAIN.md y ESTADOS.md. Leer app.py, PedidoPienso y las guías. Documentar flujo reloj→Brain→/agent, entrada/salida exactas, previous_state, helpers y cierre. Separar contrato existente de propuestas. Definir eventos, transiciones e invariantes: captura, validación, resumen, confirmación, creación, error y salida. Una propuesta del LLM no habilita PP_CREATE. Correcciones invalidan confirmación. No modificar firmware ni registrar endpoints reales. Acordar con B la interfaz de state_machine.py.
+| ID | Responsable | Estado | Dependencia | Entrega/archivos permitidos | Aceptación y pruebas |
+| --- | --- | --- | --- | --- | --- |
+| ENV-B | Mac / Windows B | COMPLETADA | ninguna | fork Documentos, .venv, requirements-dev.txt, .gitignore | fork correcto/rama servidor, dependencias importables; estado Git revisado sin borrar cambios |
+| M01 | Mac | COMPLETADA | reglas de ambos agentes | ESPECIFICACION.md, DECISIONES.md, ESTADO.md, prompts/ | contratos, obligatorios/opcionales, fronteras y casos de aceptación definidos |
+| A02 | Windows A | ACEPTADA Y PROBADA | M01 | PedidoPienso/state_machine.py, tests/test_state_machine.py | API exacta de ESPECIFICACION; transiciones/puntuación/negación/NaN/snapshot sin efectos; prompt A02_ESTADOS.md |
+| B02-R | Windows B | ACEPTADA; SUITE FINAL PASA | contrato A02 fijado | Recordatorios/ReminderAgent.py, ReminderPrompt.py, tests/test_reminders.py | seis reglas obligatorias, corrección/confirmación/efectos, fechas futuras y tonos, mocks; prompt B02_RECORDATORIOS.md |
+| B02-P | Windows B | ACEPTADA; SUITE FINAL PASA | contrato A02 fijado | PedidoPiensoAgent.py, PedidoPiensoPrompt.py, validation.py, tests/test_pedidos.py | diez reglas obligatorias, matching, capacidad y etapas agregadas, confirmación y salida; prompt B02_PEDIDOS.md |
+| B01-HTTP | Windows B / Mac | COMPLETADA Y PROBADA | A02, B02-R/P | tests/test_http.py, coordinacion/SERVIDOR.md; app.py solo si fallo probado | cliente Flask y config simulada, /health y /agent sin red/registro, contratos preservados |
+| REV-01 | Windows A (sobre código B) / Mac (sobre código A) | ACCEPTED | entregas implementadas | coordinacion/REVISION.md, tests/test_review_cases.py si procede | ACCEPTED o CHANGES REQUIRED por versión exacta; reproducir/corregir/revisar de nuevo; prompt REVISION_OBLIGATORIOS.md |
+| M02 | Mac | COMPLETADA EN CÓDIGO; DEMO PENDIENTE | revisión aceptada y pruebas | integración Git, ESTADO.md, checklist | integrar cambios aceptados, ejecutar suite completa, sincronizar B y verificar allí; documentar límites |
+| DEMO | equipo | PENDIENTE EXTERNO | M02, DEVICE_ID/ngrok | instrucciones de demo | pedido/alarma reales en reloj con confirmación del operador, sin afirmar resultados no observados |
 
-## A02 — BORRADOR — Implementar máquina de estados
-Depende de A01 revisada por Mac y acordada con B; entorno de ejecución operativo. Archivos: PedidoPienso/state_machine.py y tests/test_state_machine.py. Módulo sin efectos externos; transiciones deterministas, eventos de validación/rechazo/confirmación/corrección/salida. Probar confirmación obsoleta, estados inválidos y salida desde cualquier estado. B conserva las validaciones de negocio y los efectos reales.
+Cada tarea: leer guías/especificación, modificar únicamente sus archivos, entregar JSON de archivos y notas porque las herramientas remotas fallan. No afirmar tests ejecutados. El Mac inspecciona la entrega, aplica archivos permitidos y ejecuta pruebas por separado. Revisión sobre SHA/archivos inspeccionados. Si hay fallos, prompt de corrección por tarea.
 
-## B01 — LISTA — Servidor compatible con Brain
-Responsable: Windows B. Inspeccionar app.py, call_LLM.py y GUIA_PARTICIPANTES.md. Entregar coordinacion/SERVIDOR.md: cómo ejecutar /health y /agent, probar contratos sin registrar ni llamar a servicios reales, integrar el módulo de A y conservar build_result(). Proponer cambios mínimos, sin reescribir infraestructura ya resuelta. Concretar con A el contrato del módulo de estados.
-
-## B02 — BORRADOR — Lógica de los agentes
-Depende del contrato A01/B01 y disponibilidad de A02 para integración de estados. Implementar las reglas obligatorias de PedidoPienso: matching oficial con aclaraciones, granja vigente, lote, capacidades acumuladas, programas MADRES/ENGORDE, consumos proyectados, límites 5000–27000, confirmación y cierre. Probar con Brain simulado. Integrar con el módulo de A, sin cambiarlo simultáneamente. Crear pedidos solo tras validar y confirmar el resumen vigente. Después abordar Recordatorios con sus reglas, no considerar terminado el reto con solo PedidoPienso.
-
-## B03 — LISTA para diseño; implementación pendiente — Audio adicional
-Diseñar servicio de transcripción para pruebas fuera del recorrido normal de Brain. Documentar formatos, límites de audio, errores y proveedor necesario; no inventar disponibilidad de modelos, claves ni GPU. Mantener endpoint separado y opción de pruebas sin proveedor real. La conexión de Brain a ese servicio no se presupone. Primero concretar para qué pruebas lo necesita el equipo.
-
-## M01 — Mac — Revisión e integración
-Revisar contratos y SHAs, incorporar tareas aceptadas y verificar flujo completo con mocks. Solo el ordenador designado registra el backend real del equipo. Mantener monitor y chat de salidas. No afirmar trabajo remoto activo sin procesos/salidas comprobados.
+Opcionales pospuestos: audio adicional (B03), consultas/cancelación, secundarios/división/fechas avanzadas, interfaz/firmware. No bloquear las obligaciones en estas mejoras. No iniciar dos trabajos simultáneos sobre los mismos archivos.

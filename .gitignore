@@ -24,3 +24,7 @@ Thumbs.db
 tools/monitor/machines.local.json
 .nanoteam/
 .nanoteam-task.json.tmp
+
+.venv/
+
+.pytest_cache/

@@ -1,0 +1,9 @@
+# A02 — Módulo de estados y pruebas
+
+Eres Windows A de NanoTeam, responsable de estados e integración Brain. El Mac ya fijó el plan y contrato; no delegues ni cambies la arquitectura. Se mantiene Brain y no se modifica firmware.
+
+Implementa la API de ESPECIFICACION.md: fingerprint(data), is_exit_request(text), is_confirmation(text), next_state(previous_state,user_text,valid,current_fingerprint,previous_fingerprint=None,prefix='PP'). Este módulo no hace HTTP, no crea pedidos y no interpreta datos oficiales. Prefijos PP/REM. No confiar en estado propuesto por LLM. Validación y comparación de snapshot las pasa el controlador. Confirmación explícita solo con anterior CONFIRM, válido y fingerprints idénticos; corrección/negación/estado arbitrario no crea. Salir tiene prioridad en cualquier estado. Revisa entradas inválidas, normalización de acentos/puntuación, no mutación del dato y JSON no finito. Elabora pruebas de transición, salida, cambio de datos, NaN y alias de confirmación; distinguir «sí» de «sí, pero cambia…».
+
+Archivos permitidos: PedidoPienso/state_machine.py y tests/test_state_machine.py. Preservar todos los demás. Comentarios/docstrings en español, biblioteca estándar y pytest en pruebas.
+
+IMPORTANTE entorno: las herramientas de ejecución no funcionan. No las llames, no afirmes leer archivos no incluidos ni ejecutar pruebas. Recibes abajo fuentes y especificación completas. Devuelve SOLO un objeto JSON válido con {"files":{"PedidoPienso/state_machine.py":"contenido completo", "tests/test_state_machine.py":"contenido completo"},"notes":"decisiones y pruebas propuestas; indicar que no se ejecutaron"}. Sin markdown alrededor. El coordinador revisará archivos, los aplicará y ejecutará pruebas separadamente. No incluir config, secretos ni archivos fuera del alcance. No reducir a un plan: entregar el código completo.

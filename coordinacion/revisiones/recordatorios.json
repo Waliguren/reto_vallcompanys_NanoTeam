@@ -1,0 +1,137 @@
+[
+  {
+    "run": "2026-11-28T14-32-59-716Z",
+    "review": {
+      "verdict": "CHANGES REQUIRED",
+      "findings": [
+        {
+          "priority": "P1",
+          "file": "Recordatorios/ReminderAgent.py",
+          "issue": "Una propuesta decodificada puede contener un sustituto Unicode aislado en Texto. El campo supera la validación de tipos, pero fingerprint() lanza UnicodeEncodeError. El controlador interrumpe el flujo antes de build_result() en vez de devolver una captura controlada.",
+          "reproducer": "Con el reloj de las pruebas, enviar una propuesta JSON con Reminder igual a {\"Fecha\":\"2027-08-20\",\"Hora\":\"10:00\",\"Texto\":\"\\ud800\"}. Pasar el objeto decodificado a set_llm_response() y llamar a validateResponse().",
+          "fix": "Validar que los campos de texto puedan codificarse como UTF-8 antes de incorporarlos al estado. Ante una propuesta defectuosa, conservar los datos previos utilizables y devolver REM_CAPTURE sin permiso de creación. Aplicar la misma comprobación al estado previo antes de calcular su huella."
+        },
+        {
+          "priority": "P1",
+          "file": "Recordatorios/ReminderAgent.py",
+          "issue": "Una cancelación inequívoca que queda fuera de las expresiones reconocidas puede reabrir el resumen de creación anterior. Incluso si la propuesta trae REM_CANCEL y Reminder vacío, el controlador responde «¿Confirmas?» y un «sí» posterior crea la alarma.",
+          "reproducer": "Partir de REM_CONFIRM con un resumen vigente. Enviar «Cancélalo» con una propuesta que contenga Estado=REM_CANCEL y Reminder={}. El primer turno devuelve REM_CONFIRM. Enviar «Sí» usando el estado devuelto y una propuesta vacía. El segundo turno llama a create_reminder.",
+          "fix": "Reconocer cancelaciones pronominales en el contexto de Recordatorios y responder que la función no está disponible. Invalidar la confirmación pendiente. Ante una intención de cancelación dudosa, pedir aclaración en captura. Una señal de cancelación del extractor puede impedir la creación o pedir aclaración sin autorizar efectos."
+        },
+        {
+          "priority": "P2",
+          "file": "Recordatorios/ReminderAgent.py",
+          "issue": "La detección de expresiones relativas busca coincidencias en todo el mensaje. Si la fecha ya se recogió en un turno anterior, una expresión relativa dentro del texto de la alarma bloquea una edición válida con hora concreta.",
+          "reproducer": "Partir de REM_CAPTURE con Fecha=2027-08-20 y Hora vacía. Enviar «A las 10:00, con el texto “hoy toca revisar el silo”» con Hora=10:00 y Texto=«hoy toca revisar el silo» en la propuesta. El controlador devuelve el aviso de fecha y hora concretas y pierde las ediciones del turno.",
+          "fix": "Limitar la detección de expresiones relativas a la fecha u hora de programación y excluir el contenido explícito del recordatorio. Si la intención temporal sigue siendo ambigua, pedir aclaración conservando los datos válidos."
+        },
+        {
+          "priority": "P2",
+          "file": "Recordatorios/ReminderAgent.py",
+          "issue": "La zona se resuelve al importar el módulo y queda fijada como variable global. La entrega muestra un reloj sustituible en pruebas, pero no una zona inyectable ni la declaración de tzdata. En Windows, si no hay una base IANA disponible ni está instalado tzdata, falla la importación completa del agente.",
+          "reproducer": "Importar Recordatorios.ReminderAgent en un entorno Windows sin datos IANA en TZPATH y sin tzdata instalado. ZoneInfo(\"Europe/Madrid\") lanza ZoneInfoNotFoundError antes de construir el agente.",
+          "fix": "Incluir tzdata en las dependencias de ejecución para Windows y proporcionar una zona sustituible en pruebas, con Europe/Madrid por defecto y compatibilidad con el constructor que invoca app.py."
+        },
+        {
+          "priority": "P2",
+          "file": "tests/test_reminders.py",
+          "issue": "La prueba HTTP monta una ruta Flask propia que reproduce el flujo esperado. Puede pasar aunque el /agent de producción falle en el enrutamiento a Recordatorios, el tratamiento de la propuesta o la devolución del estado de Brain.",
+          "reproducer": "Una regresión que deje de enrutar Recordatorios en app.py no afecta a test_contrato_http_con_cliente_flask_y_dobles, porque la ruta de la prueba instancia ReminderAgent directamente.",
+          "fix": "Ejercitar el /agent real con el cliente Flask, configuración simulada y dobles de LLM y Brain. Verificar la propagación de previous_state y las cuatro claves de build_result() en captura, confirmación, éxito, error y salida, con cero llamadas de creación fuera del flujo autorizado."
+        }
+      ],
+      "additional_tests": [
+        "Propuesta JSON con un sustituto Unicode aislado en Texto y estado previo con ese mismo valor. Comprobar respuesta controlada, conservación de los datos recuperables y cero llamadas a create_reminder.",
+        "Resumen vigente seguido de «Cancélalo» y después «Sí». Comprobar que la cancelación invalida el resumen y que ningún turno llama a create_reminder ni a cancel_reminder.",
+        "Fecha guardada en captura seguida de una hora concreta y un texto que contiene «hoy» o «en 10 minutos». Comprobar que se muestran la fecha guardada, la hora y el texto en el resumen antes de permitir la creación.",
+        "Importación e inicio del agente en Windows con las dependencias declaradas y sin base IANA del sistema. Verificar también que una prueba puede sustituir la zona.",
+        "Flujo de varios turnos por el /agent de producción con Brain y LLM simulados. Incluir alarma sin texto, salida con propuesta malformada y recibo sin ID. Tras el recibo incompleto, reenviar una confirmación con el estado devuelto y comprobar que no se repite la llamada."
+      ],
+      "limitations": "Revisión estática de Recordatorios/ReminderAgent.py, Recordatorios/ReminderPrompt.py y tests/test_reminders.py, contrastados con ESPECIFICACION.md y las reglas oficiales de Recordatorios suministradas. Identificador SHA-256 del candidato recibido y no recalculado: f2fba70511d204ae04af18caf1bd318f0fe113116a60404f9c189bb424f5a9d9. Se tomó como aceptada la interfaz de state_machine. No se ejecutaron pruebas ni se modificaron archivos. Las fuentes adjuntas no incluyen app.py ni el manifiesto de dependencias, por lo que queda pendiente verificar el montaje real de /agent y la instalación de tzdata. La entrega y el sonido en el reloj quedan pendientes de prueba física."
+    }
+  },
+  {
+    "run": "2026-11-28T14-37-33-426Z",
+    "review": {
+      "verdict": "CHANGES REQUIRED",
+      "findings": [
+        {
+          "priority": "P1",
+          "file": "Recordatorios/ReminderAgent.py",
+          "issue": "Una consulta inequívoca que queda fuera del patrón local puede reabrir un resumen de creación. R-C1 permite que REM_CANCEL bloquee efectos, pero ignora la señal equivalente REM_INFO_LIST.",
+          "reproducer": "Partir de REM_CONFIRM con un resumen vigente. Enviar «¿Hay alguna alarma programada?» con una propuesta que contenga Estado=REM_INFO_LIST y Reminder={}. La frase queda fuera del patrón de consulta y el controlador vuelve a mostrar el resumen. Enviar «Sí» con el estado devuelto y una propuesta vacía: se llama a create_reminder.",
+          "fix": "Hacer que la intención de consulta bloquee la creación, invalide la confirmación pendiente y devuelva el aviso de función no disponible. Usar REM_INFO_LIST únicamente como señal de bloqueo o aclaración, sin conceder permisos al LLM."
+        },
+        {
+          "priority": "P1",
+          "file": "Recordatorios/ReminderAgent.py",
+          "issue": "Una corrección con fecha relativa fuera de los patrones reconocidos puede conservar la fecha anterior y ofrecer su creación como respuesta. El campo omitido por el extractor se interpreta como una fecha que el usuario quiere mantener.",
+          "reproducer": "Con el reloj de pruebas fijado al 5 de enero de 2027, partir de REM_CONFIRM para el 20 de agosto de 2027 a las 10:00. Enviar «Mejor el próximo lunes a las 10:00» con una propuesta que omita Fecha y devuelva Hora=10:00. El controlador vuelve a resumir el 20 de agosto. Si el usuario responde «Sí» al estado devuelto, se llama a create_reminder para agosto.",
+          "fix": "Detectar correcciones de programación como «el próximo lunes» en la parte temporal del mensaje. Cuando la nueva fecha no sea concreta, pedirla y dejar Fecha pendiente de captura sin emitir una huella de confirmación. Conservar el texto, el tono y las demás ediciones válidas."
+        }
+      ],
+      "additional_tests": [
+        "Partir de un resumen vigente, consultar «¿Hay alguna alarma programada?» y responder «Sí». Verificar el aviso de consulta no disponible, la eliminación de la huella vigente y cero llamadas a create_reminder.",
+        "Corregir una fecha ya resumida con «el próximo lunes a las 10:00» y una propuesta sin Fecha. Verificar que se solicita una fecha concreta, que se conserva la hora aportada y que una confirmación posterior no crea la alarma.",
+        "Repetir la corrección anterior con «el próximo lunes» dentro del texto citado de una alarma con fecha concreta. Verificar que el contenido se conserva y el resumen muestra la fecha solicitada."
+      ],
+      "limitations": "Revisión estática exclusiva de Recordatorios R-C1, identificada por el SHA-256 suministrado 03a9d41ac39bf069632cc64b14d544195d26bee12cb1f3000d0169c4977e9a05. Se revisaron el código corregido, las pruebas aportadas del controlador y de /agent, las reglas oficiales, la especificación y la declaración de dependencias comunicada. No usé herramientas, no recalculé el SHA y no ejecuté pruebas. El coordinador informó de 112 pruebas aprobadas en Mac para esta revisión y de 182 pruebas aprobadas en Windows B antes de las correcciones. La entrega y el sonido en el reloj siguen pendientes de verificación física."
+    }
+  },
+  {
+    "run": "2026-11-28T14-40-49-035Z",
+    "review": {
+      "verdict": "CHANGES REQUIRED",
+      "findings": [
+        {
+          "priority": "P2",
+          "file": "Recordatorios/ReminderAgent.py",
+          "issue": "La rama de fecha relativa restaura la hora anterior cuando el usuario la retira explícitamente. Esto deshace una corrección vacía que debe persistir en captura.",
+          "reproducer": "Partir de REM_CONFIRM con Fecha=2099-01-15 y Hora=10:00. Enviar «Mejor el próximo lunes, pero borra la hora» con una propuesta REM_CAPTURE que contenga Reminder={\"Hora\":\"\"}. El controlador devuelve REM_CAPTURE con Fecha vacía y Hora=10:00. Si en el siguiente turno el usuario aporta solo una fecha futura concreta, el controlador vuelve a resumir la alarma a las 10:00, aunque esa hora se había retirado.",
+          "fix": "En la rama de fecha relativa, conservar Hora vacía cuando la propuesta validada la retira explícitamente. Si el turno siguiente solo aporta la fecha, mantener REM_CAPTURE y pedir la hora, sin guardar una huella ni llamar a create_reminder."
+        }
+      ],
+      "limitations": "Revisión estática del código R-C2 de Recordatorios contra la especificación suministrada. SHA-256 comunicado y no recalculado: 0b9af09869a308f872bf6402b378ea3774ec6dc8a2cdc9c3120a37dd9068ec38. No usé herramientas ni ejecuté pruebas. El coordinador informó de 114 pruebas relevantes aprobadas en Mac. La entrega y el sonido en el reloj quedan pendientes de verificación física."
+    }
+  },
+  {
+    "run": "2026-11-28T14-45-16-492Z",
+    "review": {
+      "verdict": "CHANGES REQUIRED",
+      "findings": [
+        {
+          "priority": "P2",
+          "file": "Recordatorios/ReminderAgent.py",
+          "issue": "R-C3 conserva la retirada explícita de Hora. Sin embargo, en la rama de fecha relativa busca horas en todo el mensaje que queda tras quitar las citas. Una hora dictada como parte del texto del recordatorio puede sobrescribir la hora de programación que el usuario dejó intacta.",
+          "reproducer": "Partir de REM_CONFIRM con Fecha=2099-01-15 y Hora=10:00. Enviar «Mejor el próximo lunes, con el texto llamar a las 17:00», sin comillas en la transcripción, con una propuesta Reminder={\"Texto\":\"llamar a las 17:00\"} que omita Hora. El controlador devuelve REM_CAPTURE con Fecha vacía y Hora=17:00. Al aportar solo una nueva fecha concreta, el resumen muestra 17:00 en lugar de la hora guardada de 10:00.",
+          "fix": "Aplicar a la extracción de horas la misma exclusión de contenido que se usa al detectar fechas relativas, incluidos los marcadores como «con el texto». Si la parte de programación omite la hora, conservar la anterior. Si el usuario la retira explícitamente, dejarla vacía."
+        }
+      ],
+      "limitations": "Revisión estática de Recordatorios R-C3 contra la especificación, las reglas oficiales y los hallazgos anteriores. SHA-256 aportado y no recalculado: 718cd82c022a88d86a76b32ef3048844e010d3dee9dd443bb68f0d392dff7f19. No usé herramientas ni ejecuté pruebas. El coordinador informó de 328 pruebas aprobadas en Mac, incluidas las de ambos agentes y el /agent real. La entrega y el sonido en el reloj quedan pendientes de verificación física."
+    }
+  },
+  {
+    "run": "2026-11-28T14-52-47-941Z",
+    "review": {
+      "verdict": "CHANGES REQUIRED",
+      "findings": [
+        {
+          "priority": "P2",
+          "file": "Recordatorios/ReminderAgent.py",
+          "issue": "R-C4 corrige la extracción de horas del texto del recordatorio. La rama de fecha relativa todavía restaura la hora anterior cuando la corrección menciona tanto la hora nueva como la anterior, aunque el extractor haya devuelto correctamente la nueva.",
+          "reproducer": "Partir de REM_CONFIRM con Fecha=2099-01-15 y Hora=10:00. Enviar «Mejor el próximo lunes a las 11:00 en vez de las 10:00» con una propuesta Reminder={\"Hora\":\"11:00\"}. La rama detecta dos horas y devuelve REM_CAPTURE con Fecha vacía y Hora=10:00. Si el siguiente turno aporta solo una fecha concreta, el resumen vuelve a ofrecer las 10:00, que el usuario había sustituido.",
+          "fix": "Si la parte de programación contiene varias horas, resolver cuál sustituye a la anterior cuando la corrección sea inequívoca. Si no se puede determinar, dejar Hora vacía y pedir aclaración junto con la fecha concreta."
+        }
+      ],
+      "limitations": "Revisión estática de Recordatorios R-C4 frente a la especificación y las reglas oficiales suministradas. SHA-256 comunicado y no recalculado: 155729001c59ab6dd1805439a622139c3bcbfad8df5239b7306b21adc60244cc. No usé herramientas ni ejecuté pruebas. El coordinador informó de 336 pruebas aprobadas en Mac."
+    }
+  },
+  {
+    "run": "2026-11-28T15-00-00-194Z",
+    "review": {
+      "verdict": "ACCEPTED",
+      "findings": [],
+      "limitations": "Revisión estática de Recordatorios R-C5 frente a la especificación y las reglas oficiales suministradas. El caso pendiente con dos horas distintas deja la fecha y la hora vacías, mantiene el estado REM_CAPTURE y no concede permiso de creación. SHA-256 comunicado y no recalculado: c368fa6026a29d2a1bda829a0db93171c1e1bb9e6dd4f7bbe8bccaf33ebeaeb0. No usé herramientas ni ejecuté pruebas. El coordinador informó de 339 pruebas aprobadas en Mac. La entrega y el sonido en el reloj quedan pendientes de verificación física."
+    }
+  }
+]
