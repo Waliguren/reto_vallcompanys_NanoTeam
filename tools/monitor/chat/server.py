@@ -80,7 +80,7 @@ def collect(machine, previous):
             raw = command(['ssh', '-i', str(Path(machine['key']).expanduser()),
                            '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes',
                            '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=4',
-                           machine['host'], 'powershell', '-NoProfile', '-EncodedCommand', encoded], timeout=12)
+                           machine['host'], 'powershell', '-NoProfile', '-EncodedCommand', encoded], timeout=machine.get('ssh_timeout', 15))
             data = json.loads(raw)
             status = 'working' if data.get('running') else 'idle'
         return {**result, 'status': status, 'task': data.get('task'),
@@ -90,20 +90,26 @@ def collect(machine, previous):
         return {**(previous or result), 'status': 'offline', 'error': 'No se pudo consultar la máquina. Se conserva la última salida recibida.'}
 
 
-def poll():
+def poll_machine(name):
     while True:
         try:
             machines = json.loads(CONFIG.read_text())['machines']
-            for machine in machines:
-                with LOCK:
-                    previous = next((m for m in STATE['machines'] if m['name'] == machine['name']), None)
-                current = collect(machine, previous)
-                with LOCK:
-                    STATE['machines'] = [m for m in STATE['machines'] if m['name'] != machine['name']] + [current]
-                    STATE['updated_at'] = timestamp()
-        except (OSError, ValueError):
+            machine = next(m for m in machines if m['name'] == name)
+            with LOCK:
+                previous = next((m for m in STATE['machines'] if m['name'] == name), None)
+            current = collect(machine, previous)
+            with LOCK:
+                STATE['machines'] = [m for m in STATE['machines'] if m['name'] != name] + [current]
+                STATE['updated_at'] = timestamp()
+        except (OSError, ValueError, StopIteration):
             pass
         time.sleep(3)
+
+
+def poll():
+    names = [m['name'] for m in json.loads(CONFIG.read_text())['machines']]
+    for name in names:
+        threading.Thread(target=poll_machine, args=(name,), daemon=True).start()
 
 
 ACCESS_CODE = ''

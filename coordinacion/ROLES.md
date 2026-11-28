@@ -15,5 +15,5 @@ Brain ya transcribe, guarda estado conversacional y genera voz según la plantil
 
 ## Estado operativo
 Windows A: SSH y cuenta comprobados; CLI instalada. La última prueba de herramientas del sandbox falló (CreateProcessWithLogonW 267 y runner pipe-in); resolver antes de dar por ejecutadas implementaciones. No se ha lanzado una tarea con estos nuevos roles todavía.
-Windows B: pendiente de datos SSH, identidad del servidor y cuenta; no se ha conectado ni iniciado trabajo.
+Windows B: SSH e identidad verificados; repositorio en Documents/reto_vallcompanys-main, rama equipo/servidor-agentes. Codex CLI instalado y sesión ChatGPT activa. Cuenta confirmada por el equipo; no ha empezado implementación.
 El monitor refleja los roles, pero un cambio de etiqueta no activa los agentes.

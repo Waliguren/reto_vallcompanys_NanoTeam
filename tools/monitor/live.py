@@ -32,7 +32,7 @@ if (Test-Path $p) { Get-Content -LiteralPath $p -Encoding UTF8 -Tail 100 } else 
             output = command(['ssh', '-i', str(Path(machine['key']).expanduser()),
                               '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes',
                               '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=4',
-                              machine['host'], 'powershell', '-NoProfile', '-EncodedCommand', encoded])
+                              machine['host'], 'powershell', '-NoProfile', '-EncodedCommand', encoded], timeout=machine.get('ssh_timeout', 15))
             connected = True
         except (RuntimeError, OSError, __import__('subprocess').TimeoutExpired):
             output = last or 'Sin salida recibida.'

@@ -39,7 +39,7 @@ def remote(config):
         output = command(['ssh', '-i', str(Path(config['key']).expanduser()),
                           '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes',
                           '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=4',
-                          config['host'], 'powershell', '-NoProfile', '-EncodedCommand', encoded])
+                          config['host'], 'powershell', '-NoProfile', '-EncodedCommand', encoded], timeout=config.get('ssh_timeout', 15))
         return json.loads(output)
     except (RuntimeError, subprocess.TimeoutExpired, ValueError, OSError):
         return {'online': False, 'task': None, 'commit': '', 'branch': ''}
