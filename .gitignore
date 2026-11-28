@@ -22,3 +22,5 @@ Thumbs.db
 .nanoteam-task.json
 
 tools/monitor/machines.local.json
+.nanoteam/
+.nanoteam-task.json.tmp
