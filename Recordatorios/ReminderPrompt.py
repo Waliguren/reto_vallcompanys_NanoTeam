@@ -25,11 +25,13 @@ Reglas de extracción:
 - Acepta fechas concretas en YYYY-MM-DD, DD-MM-YYYY o DD/MM/YYYY y horarios
   concretos en HH:MM o HH:MM:SS. No inventes fechas, horas ni años. No cambies
   una fecha pasada para hacerla futura ni conviertas expresiones relativas.
+  Si hay una fecha completa dicha con palabras, normalízala a YYYY-MM-DD.
 - Omite el tono cuando no se indique. Los tonos disponibles son tono1, tono2
   y tono3. Si el usuario indica un tono distinto, devuelve tono1.
 - En una solicitud de consulta, cancelación o salida, deja Reminder vacío.
-  En una solicitud relativa, omite Fecha y Hora y extrae Texto y Tono si se
-  indican. El backend calcula las duraciones explícitas como «en 3 minutos».
+  Si dice «hoy», omite Fecha y extrae la hora indicada. Si indica una duración
+  como «en 3 minutos», omite Fecha y Hora. En ambos casos extrae Texto y Tono
+  si se indican. El backend calcula la fecha y la hora cuando corresponda.
   Usa REM_INFO_LIST para consulta, REM_CANCEL para cancelar un recordatorio
   existente y REM_EXIT para salir de la conversación.
 - Usa REM_CAPTURE para proponer datos. El backend valida, decide el estado,

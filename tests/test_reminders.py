@@ -412,6 +412,38 @@ def test_duracion_relativa_calculada_por_el_backend(brain, mensaje, fecha, hora)
     )
 
 
+@pytest.mark.parametrize(("mensaje", "fecha", "hora"), [
+    ("Un recordatorio para hoy a las 8 de la tarde.", "2027-01-05", "20:00"),
+    ("Pon un recordatorio a las ocho de la tarde.", "2027-01-05", "20:00"),
+    ("Pon una alarma hoy a las ocho y media de la tarde", "2027-01-05", "20:30"),
+    ("Avísame el 6 de enero de 2027 a las 8:15", "2027-01-06", "08:15"),
+    ("Pon una alarma el 6/1/2027 a las 20:05", "2027-01-06", "20:05"),
+    ("Pon una alarma el 2027-01-06 a las 20:05", "2027-01-06", "20:05"),
+])
+def test_fecha_y_hora_explicitas_funcionan_sin_propuesta_temporal(brain, mensaje, fecha, hora):
+    resultado = turno(brain, mensaje)
+    assert parametros(resultado)["Estado"] == "REM_CONFIRM"
+    assert parametros(resultado)["Reminder"]["Fecha"] == fecha
+    assert parametros(resultado)["Reminder"]["Hora"] == hora
+    brain["create_reminder"].assert_not_called()
+
+
+def test_hoy_sustituye_una_fecha_previa_y_conserva_la_hora(brain):
+    inicial = resumen(brain, Hora="20:00")
+    resultado = turno(brain, "Mejor hoy", inicial["agent_state"])
+    assert parametros(resultado)["Estado"] == "REM_CONFIRM"
+    assert parametros(resultado)["Reminder"]["Fecha"] == "2027-01-05"
+    assert parametros(resultado)["Reminder"]["Hora"] == "20:00"
+    brain["create_reminder"].assert_not_called()
+
+
+def test_hora_de_hoy_pasada_exige_correccion(brain):
+    resultado = turno(brain, "Una alarma para hoy a las 8 de la mañana")
+    assert parametros(resultado)["Estado"] == "REM_CAPTURE"
+    assert "futuro" in resultado["reply"]
+    brain["create_reminder"].assert_not_called()
+
+
 def test_recordar_cancelar_una_cita_es_una_creacion_normal(brain):
     inicial = turno(brain, "Recuérdame cancelar mi cita el 20-08-2027 a las 10:00", llm=propuesta(
         Fecha="2027-08-20", Hora="10:00", Texto="Cancelar mi cita"
